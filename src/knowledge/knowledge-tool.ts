@@ -43,7 +43,7 @@ export function installKnowledgeTool(pi: ExtensionApi): void {
           content: [
             {
               type: "text",
-              text: "No .omp/knowledge/ found from this working directory. Run /record once (or /omp-setup) to create it.",
+              text: "No .omp/knowledge/ found from this working directory. Run /learn <finding> or /omp-setup to create it.",
             },
           ],
           details: { found: false, type: params.type, count: 0, paths: [] },
@@ -65,7 +65,7 @@ export function installKnowledgeTool(pi: ExtensionApi): void {
           {
             title: "KNOWLEDGE — not found",
             intent: "warning",
-            sections: [{ content: ["○ No knowledge base found in workspace. Run /record once to initialize."] }],
+            sections: [{ content: ["○ No knowledge base found in workspace. Run /learn <finding> to initialize."] }],
           },
           theme,
         );

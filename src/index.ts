@@ -17,7 +17,6 @@ import { basename, join } from "node:path";
 import type { CommandContext, ExtensionApi } from "./core/api.ts";
 import { installBootstrap } from "./core/bootstrap.ts";
 import { installClarify, isClarifyDebugEnabled, isClarifyEnabled, toggleClarifyState } from "./features/clarify.ts";
-import { installHerdrTools } from "./features/herdr-tools.ts";
 import {
   installHindsight,
   isHindsightEnabled,
@@ -27,16 +26,11 @@ import {
 } from "./features/hindsight.ts";
 import { installKnowledgeTool } from "./knowledge/knowledge-tool.ts";
 import {
-  findFrontierTicket,
   findRepoRoot,
   listArchivedResearchProjects,
   listAuditSlugs,
-  listFeatureSpecs,
   listReferences,
   listResearchProjects,
-  listRoutines,
-  listScratchMarkdown,
-  listSpecFiles,
   resolveResearchProjectDir,
 } from "./core/locators.ts";
 import {
@@ -48,7 +42,6 @@ import { installReferenceResultRenderer, runReferenceCommand } from "./features/
 import { runRecentCommand } from "./features/recent-command.ts";
 import { installTimelineRenderer, runTimelineCommand } from "./features/timeline.ts";
 import { installTilt, runTiltCommand } from "./features/tilt.ts";
-import { installCouncilVerdictRenderer, listCouncils, runCouncilCommand } from "./council/index.ts";
 import {
   archiveResearchProject,
   getResearchDashboardMetrics,
@@ -78,7 +71,6 @@ import {
 } from "./research/research-renderer.ts";
 import {
   installAuditCardRenderer,
-  installTicketBreakdownRenderer,
   installTriageStatusRenderer,
   type AuditCardPayload,
   type AuditSubtopicSpec,
@@ -118,7 +110,7 @@ export function getAuditCardPayload(root: string, slugArg: string): AuditCardPay
     try {
       const entries = readdirSync(auditsDir, { withFileTypes: true })
         .filter((ent) => !ent.name.startsWith("."));
-      
+
       let matchedDir: string | null = null;
       if (auditSlug) {
         const match = entries.find((e) => e.name === auditSlug || e.name.replace(/\.md$/, "") === auditSlug);
@@ -164,7 +156,7 @@ export function getAuditCardPayload(root: string, slugArg: string): AuditCardPay
                 for (const s of subs) {
                   subtopicSpecs.push({ name: s.replace(/\.md$/, ""), path: `./subtopics/${s}` });
                 }
-              } catch {}
+              } catch { }
             }
           }
 
@@ -184,7 +176,7 @@ export function getAuditCardPayload(root: string, slugArg: string): AuditCardPay
           };
         }
       }
-    } catch {}
+    } catch { }
   }
 
   const notFound = auditSlug.length > 0;
@@ -222,7 +214,7 @@ export function getTriageStatusPayload(root: string): TriageStatusPayload {
           }
         }
       }
-    } catch {}
+    } catch { }
   };
 
   for (const scratchDir of scratchDirs) {
@@ -249,7 +241,7 @@ export function getTriageStatusPayload(root: string): TriageStatusPayload {
       } else {
         unlabeled++;
       }
-    } catch {}
+    } catch { }
   }
 
   const totalItems = unlabeled + needsTriage + agentReady;
@@ -272,26 +264,6 @@ export function getTriageStatusPayload(root: string): TriageStatusPayload {
 }
 
 
-function getSpecAndFeatureCompletions(argumentPrefix: string): Array<{ value: string; label: string; description?: string }> | null {
-  if (argumentPrefix.includes(" ")) return null;
-  const root = findRepoRoot() ?? process.cwd();
-  const { dirs, files } = listFeatureSpecs(root);
-  const options: CompletionOption[] = [
-    ...dirs.map((dir) => ({
-      value: dir.name,
-      label: dir.name,
-      description: `Feature directory under ${dir.relBase}/`,
-    })),
-    ...files.map((file) => ({
-      value: file,
-      label: file,
-      description: "Spec markdown file",
-    })),
-  ].sort((a, b) => a.label.localeCompare(b.label));
-
-  const filtered = filterCompletions(options, argumentPrefix);
-  return filtered.length > 0 ? filtered : null;
-}
 interface CommandSpec {
   name: string;
   description: string;
@@ -724,25 +696,25 @@ const COMMANDS: CommandSpec[] = [
           const { slug, notFound, payload } = readProject(root, "");
           const header = !notFound
             ? (() => {
-                const status = payload.status ?? "DRAFT";
-                const m = payload.global_metrics ?? {};
-                return {
-                  value: "",
-                  label: "● Active research: " + slug + " (" + status + ")",
-                  description:
-                    "Phase " +
-                    (payload.current_phase ?? 1) +
-                    " · items " +
-                    (m.completed_items ?? 0) +
-                    "/" +
-                    (m.total_items ?? 0),
-                };
-              })()
-            : {
+              const status = payload.status ?? "DRAFT";
+              const m = payload.global_metrics ?? {};
+              return {
                 value: "",
-                label: "○ No research projects in .omp/knowledge/research/",
-                description: "Use /research <topic> to start phase 1",
+                label: "● Active research: " + slug + " (" + status + ")",
+                description:
+                  "Phase " +
+                  (payload.current_phase ?? 1) +
+                  " · items " +
+                  (m.completed_items ?? 0) +
+                  "/" +
+                  (m.total_items ?? 0),
               };
+            })()
+            : {
+              value: "",
+              label: "○ No research projects in .omp/knowledge/research/",
+              description: "Use /research <topic> to start phase 1",
+            };
           return [header, ...matches];
         }
         return matches.length > 0 ? matches : null;
@@ -866,240 +838,8 @@ const COMMANDS: CommandSpec[] = [
     },
   },
   {
-    name: "audit",
-    description:
-      "Perform an independent audit of a codebase area, architecture, or idea into a formal report under .omp/audits/.",
-    bodyPath: "commands/audit/command.md",
-    companions: ["commands/audit/AUDIT-FORMAT.md"],
-    customType: "audit-card",
-    handler: (pi, { body, companionPaths }) => async (args, ctx) => {
-      const argText = args.trim();
-      const tokens = argText ? argText.split(/\s+/) : [];
-      const head = tokens[0] ?? "";
-
-      if (head === "list") {
-        // One audit card per report, most recently written first.
-        const root = findRepoRoot();
-        const reportMtime = (rel: string | undefined): number => {
-          try {
-            return rel ? statSync(join(root, rel)).mtimeMs : 0;
-          } catch {
-            return 0;
-          }
-        };
-        const payloads = listAuditSlugs(root)
-          .map((slug) => getAuditCardPayload(root, slug))
-          .map((payload) => ({ payload, mtime: reportMtime(payload.root_report_path) }))
-          .sort((a, b) => b.mtime - a.mtime);
-        if (payloads.length === 0) {
-          ctx.ui?.notify?.("No audit reports in .omp/audits/ — /audit <topic> creates one", "info");
-          return;
-        }
-        for (const { payload } of payloads) {
-          pi.sendMessage({ customType: "audit-card", display: true, attribution: "user", details: payload });
-        }
-        ctx.ui?.notify?.(`Found ${payloads.length} audit report(s)`, "info");
-        return;
-      }
-
-      if (head === "status" || head === "view" || head === "--recent" || argText.startsWith("--recent")) {
-        const root = findRepoRoot();
-        const rest = tokens.slice(1).join(" ").trim();
-        const targetSlug = head === "--recent" ? "" : rest;
-        const payload = getAuditCardPayload(root, targetSlug);
-        const isNotFound =
-          payload && typeof payload === "object"
-            ? Boolean(("not_found" in payload && payload.not_found) || ("notFound" in payload && payload.notFound))
-            : false;
-        if (targetSlug && isNotFound) {
-          ctx.ui?.notify?.(`Audit report slug not found: ${targetSlug}`, "warning");
-          return;
-        }
-        pi.sendMessage({
-          customType: "audit-card",
-          display: true,
-          attribution: "user",
-          details: payload,
-        });
-        ctx.ui?.notify?.("Audit status loaded", "info");
-        return;
-      }
-
-      await runDefaultHandler({
-        pi,
-        name: "audit",
-        customType: "audit-card",
-        body,
-        args,
-        companionPaths,
-        ctx,
-      });
-    },
-    getArgumentCompletions: (argumentPrefix: string) => {
-      const root = findRepoRoot();
-      const audits = listAuditSlugs(root);
-      const lower = argumentPrefix.toLowerCase();
-      const subcommands: Array<{ value: string; label: string; description?: string }> = [
-        { value: "status", label: "status", description: "Show active audit status" },
-        { value: "list", label: "list", description: "List all audit reports" },
-        { value: "view ", label: "view", description: "View audit report by slug" },
-        { value: "subtopics ", label: "subtopics", description: "List or view audit subtopics" },
-        { value: "--recent", label: "--recent", description: "List recent audit reports" },
-        { value: "--version ", label: "--version", description: "Specify or filter by audit version" },
-      ];
-
-      if (!argumentPrefix.includes(" ")) {
-        const slugOptions = audits.map((slug) => ({
-          value: slug,
-          label: slug,
-          description: "Existing audit report slug",
-        }));
-        const allOptions = [...subcommands, ...slugOptions];
-        const matches = allOptions.filter(
-          (o) =>
-            o.label.toLowerCase().startsWith(lower) ||
-            o.value.toLowerCase().startsWith(lower) ||
-            (o.description === "Existing audit report slug" && o.label.toLowerCase().includes(lower)),
-        );
-        if (argumentPrefix === "") {
-          const header =
-            audits.length > 0
-              ? {
-                  value: "",
-                  label:
-                    "● Audits: " +
-                    audits.length +
-                    " reports (" +
-                    audits.slice(0, 3).join(", ") +
-                    (audits.length > 3 ? "..." : "") +
-                    ")",
-                  description: "Audit reports in .omp/audits/",
-                }
-              : {
-                  value: "",
-                  label: "○ No audit reports in .omp/audits/",
-                  description: "Use /audit to start an audit",
-                };
-          return [header, ...matches];
-        }
-        return matches.length > 0 ? matches : null;
-      }
-
-      const spaceIdx = argumentPrefix.indexOf(" ");
-      const sub = lower.slice(0, spaceIdx);
-      const rest = lower.slice(spaceIdx + 1).trimStart();
-
-      if (["view", "subtopics", "status", "--version"].includes(sub)) {
-        const matches = audits
-          .filter((slug) => slug.toLowerCase().startsWith(rest) || slug.toLowerCase().includes(rest))
-          .map((slug) => ({
-            value: `${sub} ${slug}`,
-            label: slug,
-            description: "Existing audit report slug",
-          }));
-        return matches.length > 0 ? matches : null;
-      }
-
-      return null;
-    },
-  },
-  {
-    name: "ask-me",
-    description: "Ask which command or flow fits your situation. A router over the commands in this package.",
-    bodyPath: "commands/ask-me.md",
-    getArgumentCompletions: (argumentPrefix: string) => {
-      if (argumentPrefix.includes(" ")) return null;
-      const lower = argumentPrefix.toLowerCase();
-      const categories: Array<{ value: string; label: string; description?: string }> = [
-        { value: "plan", label: "plan", description: "Planning & architecture workflows" },
-        { value: "ship", label: "ship", description: "Implementation & execution workflows" },
-        { value: "research", label: "research", description: "Research & investigation workflows" },
-        { value: "knowledge", label: "knowledge", description: "Knowledge base & learning workflows" },
-        { value: "upkeep", label: "upkeep", description: "Maintenance, setup & governance workflows" },
-      ];
-
-      const commandOptions = COMMANDS.map((c) => ({
-        value: c.name,
-        label: c.name,
-        description: c.description,
-      }));
-
-      const all = [...categories, ...commandOptions];
-      const matches = all.filter(
-        (o) => o.label.toLowerCase().startsWith(lower) || o.value.toLowerCase().startsWith(lower),
-      );
-      return matches.length > 0 ? matches : null;
-    },
-  },
-  {
-    name: "grill-me",
-    description: "A relentless interview to sharpen a plan or design.",
-    bodyPath: "commands/grill-me.md",
-    getArgumentCompletions: (argumentPrefix: string) => getSpecAndFeatureCompletions(argumentPrefix),
-  },
-  {
-    name: "grill-with-docs",
-    description: "A relentless interview to sharpen a plan or design, which also creates docs (ADRs and glossary) as we go.",
-    bodyPath: "commands/grill-with-docs.md",
-    getArgumentCompletions: (argumentPrefix: string) => getSpecAndFeatureCompletions(argumentPrefix),
-  },
-  {
-    name: "triage",
-    description:
-      "Move issues and external PRs through a state machine of triage roles [--unlabeled | --needs-triage] — categorise, verify, grill if needed, and write agent-ready briefs.",
-    bodyPath: "commands/triage/command.md",
-    companions: [
-      "commands/triage/AGENT-BRIEF.md",
-      "commands/triage/OUT-OF-SCOPE.md",
-    ],
-    customType: "triage-status",
-    handler: (pi, { body, companionPaths }) => async (args, ctx) => {
-      const argText = args.trim();
-      const tokens = argText ? argText.split(/\s+/) : [];
-      const head = tokens[0] ?? "";
-
-      if (head === "status" || head === "--status" || argText.startsWith("status") || argText.startsWith("--status")) {
-        const root = findRepoRoot();
-        const payload = getTriageStatusPayload(root);
-        pi.sendMessage({
-          customType: "triage-status",
-          display: true,
-          attribution: "user",
-          details: payload,
-        });
-        ctx.ui?.notify?.("Triage status loaded", "info");
-        return;
-      }
-
-      await runDefaultHandler({
-        pi,
-        name: "triage",
-        customType: "triage-status",
-        body,
-        args,
-        companionPaths,
-        ctx,
-      });
-    },
-    getArgumentCompletions: (argumentPrefix: string) => {
-      const lower = argumentPrefix.toLowerCase();
-      const options = [
-        { value: "--unlabeled", label: "--unlabeled", description: "Show unlabeled items needing triage" },
-        { value: "--needs-triage", label: "--needs-triage", description: "Show items in needs-triage state" },
-      ];
-      const matches = options.filter((o) => o.label.startsWith(lower));
-      return matches.length > 0 ? matches : null;
-    },
-  },
-  {
-    name: "improve-codebase-architecture",
-    description: "Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill through whichever one you pick.",
-    bodyPath: "commands/improve-codebase-architecture/command.md",
-    companions: ["commands/improve-codebase-architecture/HTML-REPORT.md"],
-  },
-  {
     name: "omp-setup",
-    description: "Configure this repo for the workflow commands — issue tracker (local .omp/scratch by default), triage label vocabulary (.omp/agents/), and domain doc layout. Run once per repo.",
+    description: "Configure this repo for the deliver workflows — issue tracker (local .omp/scratch by default), triage label vocabulary (.omp/agents/), and domain doc layout. Run once per repo.",
     bodyPath: "commands/setup/command.md",
     companions: [
       "commands/setup/issue-tracker-local.md",
@@ -1123,684 +863,318 @@ const COMMANDS: CommandSpec[] = [
     },
   },
   {
-    name: "to-spec",
-    description: "Turn the current conversation into a spec and publish it to the project issue tracker — no interview, just synthesis of what you've already discussed.",
-    bodyPath: "commands/to-spec.md",
-    getArgumentCompletions: (argumentPrefix: string) => {
-      if (argumentPrefix.includes(" ")) return null;
-      const files = listSpecFiles(findRepoRoot());
-
-      const lower = argumentPrefix.toLowerCase();
-      const matches = files
-        .filter(
-          (file) =>
-            file.toLowerCase().startsWith(lower) ||
-            file.toLowerCase().includes(lower) ||
-            basename(file).toLowerCase().startsWith(lower),
-        )
-        .map((file) => ({
-          value: file,
-          label: file,
-          description: "Feature spec path",
-        }));
-
-      return matches.length > 0 ? matches : null;
-    },
-  },
-  {
-    name: "to-tickets",
-    description:
-      "Break a plan, spec, or conversation into a set of tracer-bullet tickets ([spec.md]), each declaring its blocking edges, published to the configured tracker.",
-    bodyPath: "commands/to-tickets.md",
-    customType: "ticket-breakdown",
-    getArgumentCompletions: (argumentPrefix: string) => {
-      if (argumentPrefix.includes(" ")) return null;
-      const files = listSpecFiles(findRepoRoot());
-
-      const lower = argumentPrefix.toLowerCase();
-      const matches = files
-        .filter(
-          (file) =>
-            file.toLowerCase().startsWith(lower) ||
-            basename(file).toLowerCase().startsWith(lower),
-        )
-        .map((file) => ({
-          value: file,
-          label: file,
-          description: "Spec markdown file",
-        }));
-
-      return matches.length > 0 ? matches : null;
-    },
-  },
-  {
-    name: "implement",
-    description: "Build the work described by a spec or set of tickets, driving tdd at pre-agreed seams and closing out with code-review before committing.",
-    bodyPath: "commands/implement.md",
-    getArgumentCompletions: (argumentPrefix: string) => {
-      if (argumentPrefix.includes(" ")) return null;
-      const root = findRepoRoot();
-      const uniqueFiles = listScratchMarkdown(root, [join(root, "docs", "specs")]);
-
-      const lower = argumentPrefix.toLowerCase();
-      const matches = uniqueFiles
-        .filter(
-          (file) =>
-            file.toLowerCase().startsWith(lower) ||
-            file.toLowerCase().includes(lower) ||
-            basename(file).toLowerCase().startsWith(lower),
-        )
-        .map((file) => ({
-          value: file,
-          label: file,
-          description: file.includes("/issues/") ? "Issue file path" : "Ticket / spec file path",
-        }));
-
-      return matches.length > 0 ? matches : null;
-    },
-  },
-  {
-    name: "wayfinder",
-    description: "Plan a huge chunk of work — more than one session can hold — as a shared map of decision tickets on the issue tracker, and resolve them one at a time until the way is clear.",
-    bodyPath: "commands/wayfinder.md",
-    getArgumentCompletions: (argumentPrefix: string) => {
-      const lower = argumentPrefix.toLowerCase();
-      const subcommands = [
-        { value: "status", label: "status", description: "Show wayfinding map status and active frontier" },
-        { value: "map", label: "map", description: "Display the decision map" },
-        { value: "list", label: "list", description: "List decision tickets and questions" },
-        { value: "resolve ", label: "resolve", description: "Resolve a decision ticket" },
-      ];
-
-      if (!argumentPrefix.includes(" ")) {
-        const matches = subcommands.filter((sc) => sc.label.toLowerCase().startsWith(lower));
-        if (argumentPrefix === "") {
-          const root = findRepoRoot();
-          const ticket = findFrontierTicket(root);
-          const header = ticket
-            ? {
-                value: "",
-                label: "● Active frontier: " + ticket.feature + " / " + ticket.title,
-                description: ticket.file,
-              }
-            : {
-                value: "",
-                label: "○ No active frontier ticket",
-                description: "Use /wayfinder status or /wayfinder resolve to update",
-              };
-          return [header, ...matches];
-        }
-        return matches.length > 0 ? matches : null;
-      }
-
-      const spaceIdx = argumentPrefix.indexOf(" ");
-      const sub = lower.slice(0, spaceIdx);
-      const rest = lower.slice(spaceIdx + 1).trimStart();
-
-      if (sub === "resolve") {
-        const files = listScratchMarkdown(findRepoRoot());
-
-        const matches = files
-          .filter(
-            (file) =>
-              file.toLowerCase().includes(rest) ||
-              basename(file).toLowerCase().startsWith(rest),
-          )
-          .map((file) => ({
-            value: `resolve ${file}`,
-            label: file,
-            description: "Decision ticket file to resolve",
-          }));
-        return matches.length > 0 ? matches : null;
-      }
-
-      return null;
-    },
-  },
-  {
     name: "omp-handoff",
     description: "Compact the current conversation into a handoff document for another agent to pick up.",
     bodyPath: "commands/handoff.md",
   },
-  {
-    name: "plugin-issue",
-    description: "Report a bug or missing feature in this plugin as a GitHub issue on hae-banko/omp-fieldkit. Auto-posts after a duplicate check.",
-    bodyPath: "commands/plugin-issue/command.md",
-  },
-  {
-    name: "reference",
+  knowledgeCommand({
+    name: "learn",
+    kind: "record",
+    customType: "knowledge-record",
     description:
-      "Manage the repo's reference corpus at .omp/references/ — add <url> [name] | update <name> | remove <name> | list. User-invoked: acquisition happens only when you type it.",
-    bodyPath: "commands/reference.md",
-    // /reference is a LOCAL, deterministic command: the handler runs git
-    // itself (clone/pull/delete), emits a card + toasts, and never queues a
-    // user message — zero agent turns. Root resolution honors the test-only
-    // MY_OMP_SKILLS_TEST_ROOT override so the selftest can drive the write
-    // paths against a fixture instead of the real corpus (same pattern as
-    // the injectable clock in research-freshness.ts).
-    handler: (pi) => async (args, ctx) => {
-      const override = process.env.MY_OMP_SKILLS_TEST_ROOT;
-      const root = override && override.trim() ? override.trim() : findRepoRoot();
-      await runReferenceCommand(pi, root, args, ctx);
-    },
-    getArgumentCompletions: (argumentPrefix: string) => {
-      const lower = argumentPrefix.toLowerCase();
-      const options = [
-        { value: "add ", label: "add", description: "Add reference repository from <url> [name]" },
-        { value: "update ", label: "update", description: "Update reference repository by <name>" },
-        { value: "remove ", label: "remove", description: "Remove reference repository by <name>" },
-        { value: "list", label: "list", description: "List installed reference repositories" },
-      ];
-
-      if (!argumentPrefix.includes(" ")) {
-        const matches = options.filter((o) => o.label.startsWith(lower));
-        if (argumentPrefix === "") {
-          const root = findRepoRoot();
-          const refs = listReferences(root);
-          const header =
-            refs.length > 0
-              ? {
-                  value: "",
-                  label:
-                    "● References: " +
-                    refs.length +
-                    " installed (" +
-                    refs.slice(0, 3).join(", ") +
-                    (refs.length > 3 ? "..." : "") +
-                    ")",
-                  description: "Local reference corpus in .omp/references/",
-                }
-              : {
-                  value: "",
-                  label: "○ No reference repositories installed",
-                  description: "Use /reference add <url> to clone",
-                };
-          return [header, ...matches];
-        }
-        return matches.length > 0 ? matches : null;
-      }
-
-      const spaceIdx = argumentPrefix.indexOf(" ");
-      const sub = lower.slice(0, spaceIdx);
-      const rest = lower.slice(spaceIdx + 1).trimStart();
-
-      if (sub === "add") {
-        const root = findRepoRoot();
-        const projectSlugs = listResearchProjects(root);
-        const discovered: Array<{ url: string; name: string; projectSlug: string }> = [];
-        for (const pSlug of projectSlugs.slice(0, 5)) {
-          const pRead = readProject(root, pSlug);
-          if (!pRead.notFound && pRead.payload.discovered_references) {
-            for (const ref of pRead.payload.discovered_references) {
-              if (!discovered.some((d) => d.url === ref.url)) {
-                discovered.push({ url: ref.url, name: ref.name, projectSlug: pSlug });
-              }
-            }
-          }
-        }
-
-        const matches = discovered
-          .filter((d) => d.url.toLowerCase().includes(rest) || d.name.toLowerCase().includes(rest))
-          .map((d) => ({
-            value: `add ${d.url}`,
-            label: `add ${d.url}`,
-            description: `Discovered in research: ${d.projectSlug}`,
-          }));
-        return matches.length > 0 ? matches : null;
-      }
-
-      if (sub === "update" || sub === "remove") {
-        const dirs = listReferences(findRepoRoot());
-        const matches = dirs
-          .filter((name) => name.toLowerCase().startsWith(rest))
-          .map((name) => ({
-            value: `${sub} ${name}`,
-            label: name,
-            description: sub === "update" ? "Update reference repository" : "Remove reference repository",
-          }));
-        return matches.length > 0 ? matches : null;
-      }
-
-      return null;
-    },
-  },
-  {
-    name: "routinize",
+      "Save a durable finding (lesson, audit, or note) into the repo's knowledge base at .omp/knowledge/ [<finding> | recent].",
+    bodyPath: "commands/learn/command.md",
+  }),
+  knowledgeCommand({
+    name: "pitfall",
+    kind: "pitfall",
+    customType: "knowledge-pitfall",
     description:
-      "Routinize repeated ad-hoc work from the conversation into canonical, parameterized scripts under scripts/routines/ — /routinize [scan|run <id>|list]. Proposals first; you approve each write.",
-    bodyPath: "commands/routinize/command.md",
-    companions: [
-      "commands/routinize/ROUTINIZE-BRIEF.md",
-      "commands/routinize/ROUTINE-FORMAT.md",
-    ],
-    getArgumentCompletions: (argumentPrefix: string) => {
-      const lower = argumentPrefix.toLowerCase();
-      const options = [
-        { value: "scan", label: "scan", description: "Scan conversation for repeated ad-hoc work to routinize" },
-        { value: "run ", label: "run", description: "Execute a routine from scripts/routines/" },
-        { value: "list", label: "list", description: "List available routines in scripts/routines/" },
-      ];
-
-      if (!argumentPrefix.includes(" ")) {
-        const matches = options.filter((o) => o.label.startsWith(lower));
-        if (argumentPrefix === "") {
-          const root = findRepoRoot();
-          const routines = listRoutines(root);
-          const header =
-            routines.length > 0
-              ? {
-                  value: "",
-                  label:
-                    "● Routines: " +
-                    routines.length +
-                    " available (" +
-                    routines.slice(0, 3).join(", ") +
-                    (routines.length > 3 ? "..." : "") +
-                    ")",
-                  description: "Programmatic scripts in scripts/routines/",
-                }
-              : {
-                  value: "",
-                  label: "○ No routines in scripts/routines/",
-                  description: "Use /routinize scan to propose new routines",
-                };
-          return [header, ...matches];
-        }
-        return matches.length > 0 ? matches : null;
-      }
-
-      const spaceIdx = argumentPrefix.indexOf(" ");
-      const sub = lower.slice(0, spaceIdx);
-      const rest = lower.slice(spaceIdx + 1).trimStart();
-
-      if (sub === "run") {
-        const sortedIds = listRoutines(findRepoRoot());
-        const matches = sortedIds
-          .filter((id) => id.toLowerCase().startsWith(rest))
-          .map((id) => ({
-            value: `run ${id}`,
-            label: id,
-            description: "Execute routine",
-          }));
-
-        return matches.length > 0 ? matches : null;
-      }
-
-      return null;
-    },
-  },
+      "Something just went wrong — instantly capture the pitfall into the repo's knowledge base (.omp/knowledge/) [<pitfall> | recent].",
+    bodyPath: "commands/pitfall/command.md",
+  }),
   {
-    name: "hindsight",
+    name: "fieldkit",
     description:
-      "Toggle the Hindsight pass: after each turn that did real work, one hidden reflection pass runs before the turn settles — the model reconsiders design-level changes with its own thinking in context. /hindsight on|off, or bare to toggle.",
-    bodyPath: "commands/hindsight/command.md",
-    customType: "hindsight",
-    handler: (pi) => async (args, ctx) => {
-      reloadHindsightConfig(); // edits to ~/.omp/hindsight.json apply on any invocation
-      const arg = args.trim().toLowerCase();
-      const on = isHindsightEnabled();
-      // One-shot feedback: a toast with the configurable message plus the
-      // receipt card in the transcript — both transient, nothing persistent
-      // on screen. The state itself is just saved. No user message, so the
-      // model never replies to a toggle.
-      const report = (state: boolean) => {
-        const { onMessage, offMessage } = hindsightToggleMessages();
-        ctx.ui?.notify?.(state ? onMessage : offMessage, "info");
-      };
-      // Status: report the current state without toggling.
-      if (arg === "status" || arg === "state") {
-        pi.sendMessage({
-          customType: "hindsight",
-          content: `hindsight ${on ? "on" : "off"}`,
-          display: true,
-          attribution: "user",
-        });
-        report(on);
+      "Local fieldkit utilities — /fieldkit timeline|tilt|hindsight|clarify|reference|audits|backlog run with no model turn; issue|math start one.",
+    bodyPath: "commands/fieldkit.md",
+    getArgumentCompletions: completeFieldkit,
+    handler: (pi, { body }) => async (args, ctx) => {
+      const trimmed = args.trim();
+      const space = trimmed.search(/\s/);
+      const head = (space < 0 ? trimmed : trimmed.slice(0, space)).toLowerCase();
+      const rest = space < 0 ? "" : trimmed.slice(space + 1).trim();
+      if (head === "" || head === "help") {
+        pi.sendMessage({ customType: "fieldkit-help", content: body, display: true, attribution: "user" });
         return;
       }
-      const next = arg === "on" ? true : arg === "off" ? false : !on;
-      setHindsightEnabled(next);
-      pi.sendMessage({
-        customType: "hindsight",
-        content: `hindsight ${next ? "on" : "off"}`,
-        display: true,
-        attribution: "user",
-      });
-      report(next);
-    },
-    // TUI options: typing "/hindsight" surfaces the live state as a dim
-    // header before the subcommands, then "on"/"off"/"status" with the
-    // state in their descriptions. The header has an empty value so it
-    // doesn't replace the input when selected — it's a read-only hint,
-    // matching the rest of the surfaces that show the state once.
-    getArgumentCompletions: (argumentPrefix: string) => {
-      if (argumentPrefix.includes(" ")) return null;
-      const lower = argumentPrefix.toLowerCase();
-      const on = isHindsightEnabled();
-      const state = on ? "on" : "off";
-      const stateIcon = on ? "●" : "○";
-      const header = {
-        value: "",
-        label: `${stateIcon}  Hindsight is currently ${state}`,
-        description: on
-          ? "reflection pass runs after each real-work turn"
-          : "turns settle after the first pass",
-      };
-      const options = [
-        { value: "on ", label: "on", description: `Enable the reflection pass (currently ${state})` },
-        { value: "off ", label: "off", description: `Disable the reflection pass (currently ${state})` },
-        { value: "status ", label: "status", description: `Show the current state (${state})` },
-      ];
-      const matches = options.filter((o) => o.label.startsWith(lower));
-      // Only show the header when no subcommand is typed yet — once the
-      // user starts narrowing, the header is noise.
-      return lower === "" ? [header, ...matches] : matches.length > 0 ? matches : null;
-    },
-  },
-  {
-    name: "math",
-    description:
-      "Explain and demo native LaTeX math rendering — the TUI typesets $...$ inline and $$...$$ / \\[...\\] / \\begin{aligned} display math natively, always on (no toggle).",
-    bodyPath: "commands/math/command.md",
-  },
-  {
-    name: "record",
-    description:
-      "Record a durable finding (lesson, audit, or note) into the repo's local knowledge base at .omp/knowledge/ [<finding> | --recent].",
-    bodyPath: "commands/record/command.md",
-    companions: ["commands/record/RECORD-FORMAT.md"],
-    customType: "knowledge-record",
-    getArgumentCompletions: (argumentPrefix: string) => {
-      if (argumentPrefix.includes(" ")) return null;
-      const lower = argumentPrefix.toLowerCase();
-      if ("--recent".startsWith(lower)) {
-        return [
-          {
-            value: "--recent",
-            label: "--recent",
-            description: "List recent record entries",
-          },
-        ];
+      const sub = FIELDKIT_SUBCOMMANDS.find((s) => s.name === head);
+      if (!sub) {
+        ctx.ui?.notify?.(`Unknown /fieldkit subcommand: ${head} — try /fieldkit help`, "warning");
+        return;
       }
-      return null;
-    },
-    handler: (pi, { body, companionPaths }) => async (args, ctx) => {
-      // --recent bypass: read + emit card in TS, no LLM turn.
-      const root = process.cwd();
-      const r = await runRecentCommand({ kind: "record", rawArgs: args, root, pi, ctx });
-      if (r.handled) return;
-      // Free-text finding: fall through to the default body-send flow.
-      await runDefaultHandler({
-        pi,
-        name: "record",
-        customType: "knowledge-record",
-        body,
-        args,
-        companionPaths,
-        ctx,
-      });
-    },
-  },
-  {
-    name: "pitfall",
-    description:
-      "Something just went wrong — instantly capture the pitfall into the repo's knowledge base (.omp/knowledge/) [<pitfall> | --recent].",
-    bodyPath: "commands/pitfall/command.md",
-    companions: ["commands/record/RECORD-FORMAT.md"],
-    customType: "knowledge-pitfall",
-    getArgumentCompletions: (argumentPrefix: string) => {
-      if (argumentPrefix.includes(" ")) return null;
-      const lower = argumentPrefix.toLowerCase();
-      if ("--recent".startsWith(lower)) {
-        return [
-          {
-            value: "--recent",
-            label: "--recent",
-            description: "List recent pitfall entries",
-          },
-        ];
-      }
-      return null;
-    },
-    handler: (pi, { body, companionPaths }) => async (args, ctx) => {
-      // --recent bypass: read + emit card in TS, no LLM turn.
-      const root = process.cwd();
-      const r = await runRecentCommand({ kind: "pitfall", rawArgs: args, root, pi, ctx });
-      if (r.handled) return;
-      // Free-text pitfall: fall through to the default body-send flow.
-      await runDefaultHandler({
-        pi,
-        name: "pitfall",
-        customType: "knowledge-pitfall",
-        body,
-        args,
-        companionPaths,
-        ctx,
-      });
-    },
-  },
-  {
-    name: "teach",
-    description: "Teach the user a new skill or concept over multiple sessions, using the current directory as a stateful teaching workspace.",
-    bodyPath: "commands/teach/command.md",
-    companions: [
-      "commands/teach/MISSION-FORMAT.md",
-      "commands/teach/RESOURCES-FORMAT.md",
-      "commands/teach/LEARNING-RECORD-FORMAT.md",
-      "commands/teach/GLOSSARY-FORMAT.md",
-    ],
-  },
-  {
-    name: "writing-great-skills",
-    description: "Reference for writing and editing skills well — the vocabulary and principles that make a skill predictable.",
-    bodyPath: "skills/improve-skills/playbooks/author.md",
-    companions: ["skills/improve-skills/references/GLOSSARY.md"],
-  },
-  {
-    name: "clarify",
-    description: "Toggle prompt clarification on/off (/clarify on|off|debug|status)",
-    bodyPath: "commands/clarify.md",
-    // TUI options: typing "/clarify" surfaces the live state as a dim
-    // header before the subcommands, then "on"/"off"/"debug"/"status" with
-    // the state in their descriptions. The header has an empty value so it
-    // doesn't replace the input when selected — it's a read-only hint,
-    // matching the rest of the surfaces that show the state once. Values
-    // carry a trailing space so tab-completion advances the cursor past it,
-    // ready for the next argument (mirrors /hindsight, /routinize run, etc.).
-    getArgumentCompletions: (argumentPrefix: string) => {
-      if (argumentPrefix.includes(" ")) return null;
-      const lower = argumentPrefix.toLowerCase();
-      const on = isClarifyEnabled();
-      const debug = isClarifyDebugEnabled();
-      const state = on ? "on" : "off";
-      const debugState = debug ? "on" : "off";
-      const stateIcon = on ? "●" : "○";
-      const header = {
-        value: "",
-        label: `${stateIcon}  Clarify is currently ${state} (debug: ${debugState})`,
-        description: on
-          ? "vague prompts are clarified before they reach the agent"
-          : "turns settle without a clarification step",
-      };
-      const options = [
-        { value: "on ", label: "on", description: `Enable prompt clarification (currently ${state})` },
-        { value: "off ", label: "off", description: `Disable prompt clarification (currently ${state})` },
-        { value: "debug ", label: "debug", description: `Toggle prompt clarification debug mode (currently ${debugState})` },
-        { value: "status ", label: "status", description: `Show current clarification (${state}) and debug mode (${debugState}) status` },
-      ];
-      const matches = options.filter((o) => o.label.startsWith(lower));
-      // Only show the header when no subcommand is typed yet — once the
-      // user starts narrowing, the header is noise.
-      return lower === "" ? [header, ...matches] : matches.length > 0 ? matches : null;
-    },
-    handler: (_pi) => async (args: string, ctx: CommandContext) => {
-      toggleClarifyState(args, ctx);
-    },
-  },
-  {
-    name: "timeline",
-    description: "Generate a unified project history & progress digest — /timeline [limit]. User-invoked: local, zero-agent execution.",
-    bodyPath: "commands/timeline.md",
-    getArgumentCompletions: (argumentPrefix: string) => {
-      const options = [
-        { value: "5", label: "5", description: "Show latest 5 events" },
-        { value: "10", label: "10", description: "Show latest 10 events" },
-        { value: "15", label: "15", description: "Show latest 15 events (default)" },
-        { value: "25", label: "25", description: "Show latest 25 events" },
-        { value: "50", label: "50", description: "Show maximum 50 events" },
-      ];
-      const lower = argumentPrefix.toLowerCase().trim();
-      if (!lower) return options;
-      return options.filter((o) => o.value.startsWith(lower));
-    },
-    handler: (pi) => async (args: string, ctx: CommandContext) => {
-      const override = process.env.MY_OMP_SKILLS_TEST_ROOT;
-      const root = override && override.trim() ? override.trim() : findRepoRoot();
-      await runTimelineCommand(pi, root, args, ctx);
-    },
-  },
-  {
-    name: "tilt",
-    description: "Inspect user tilt level, swear jar balance, and rage leaderboard — /tilt [reset|clear-all]. User-invoked: local, zero-agent execution.",
-    bodyPath: "commands/tilt.md",
-    getArgumentCompletions: (argumentPrefix: string) => {
-      const options = [
-        { value: "reset", label: "reset", description: "Reset session strikes to 0 (DEFCON 5)" },
-        { value: "clear-all", label: "clear-all", description: "Clear all local project tilt data" },
-      ];
-      const lower = argumentPrefix.toLowerCase().trim();
-      if (!lower) return options;
-      return options.filter((o) => o.value.startsWith(lower));
-    },
-    handler: (pi) => async (args: string, ctx: CommandContext) => {
-      const override = process.env.MY_OMP_SKILLS_TEST_ROOT;
-      const root = override && override.trim() ? override.trim() : findRepoRoot();
-      await runTiltCommand(pi, root, args, ctx);
-    },
-  },
-  {
-    name: "ponytail",
-    description: "Lazy senior dev mode — question speculative code, stdlib & native first, shortest working diff. /ponytail [lite|full|ultra].",
-    bodyPath: "commands/ponytail/command.md",
-    companions: ["commands/ponytail/PLATFORM-NATIVE.md"],
-    getArgumentCompletions: (argumentPrefix: string) => {
-      const options = [
-        { value: "lite", label: "lite", description: "Build requested code, but name the lazier alternative in one line" },
-        { value: "full", label: "full", description: "Enforce the ladder strictly (stdlib/native first, shortest diff) — default" },
-        { value: "ultra", label: "ultra", description: "YAGNI extremist: deletion before addition, ship one-liner and challenge requirement" },
-      ];
-      const lower = argumentPrefix.toLowerCase().trim();
-      if (!lower) return options;
-      return options.filter((o) => o.value.startsWith(lower));
-    },
-  },
-  {
-    name: "ponytail-review",
-    description: "Review diffs exclusively for over-engineering, unneeded abstractions, and complexity.",
-    bodyPath: "skills/review/playbooks/overengineering-diff.md",
-  },
-  {
-    name: "ponytail-debt",
-    description: "Scan codebase for ponytail shortcut comments and compile a debt ledger.",
-    bodyPath: "skills/review/playbooks/ponytail-debt.md",
-  },
-  {
-    name: "ponytail-audit",
-    description: "Whole-repo audit for over-engineering and dependencies replaceable by stdlib/native features.",
-    bodyPath: "skills/review/playbooks/overengineering-audit.md",
-  },
-  {
-    name: "council",
-    description: "Summon a multi-perspective agent council to deliberate on architecture, ML, firmware, or EE trade-offs.",
-    bodyPath: "commands/council.md",
-    customType: "council-verdict",
-    getArgumentCompletions: (argumentPrefix: string) => {
-      const lower = argumentPrefix.toLowerCase().trim();
-      // Subcommand tokens (`list`, `init`) surface at the start of the arg
-      // string; everything else is a flag.
-      const headMatch = lower.match(/^(\S+)/);
-      const head = headMatch?.[1] ?? "";
-      const subcommandOptions: CompletionOption[] = [
-        { value: "list", label: "list", description: "List every available council (built-in + user-defined)" },
-        { value: "init", label: "init", description: "Scaffold .omp/council.yaml with documentation (--force to overwrite)" },
-        { value: "edit", label: "edit", description: "Open .omp/council.yaml in the built-in text editor directly" },
-        { value: "config", label: "config", description: "Alias for edit (open .omp/council.yaml in text editor)" },
-        { value: "recent", label: "recent [N]", description: "List recent council debate records from .omp/scratch/debates/" },
-        { value: "history", label: "history [N]", description: "Alias for recent" },
-      ];
-      if (head === "list") {
-        return subcommandOptions.filter((o) => o.value === "list");
-      }
-      if (head === "init") {
-        return [
-          ...subcommandOptions.filter((o) => o.value === "init"),
-          { value: "force", label: "force", description: "Overwrite existing .omp/council.yaml" },
-        ];
-      }
-      if (head === "edit" || head === "config" || head === "recent" || head === "history") {
-        return subcommandOptions.filter((o) => o.value === head);
-      }
-      const override = process.env.MY_OMP_SKILLS_TEST_ROOT;
-      const root = override && override.trim() ? override.trim() : findRepoRoot() ?? process.cwd();
-      const availableCouncils = listCouncils(root);
-      if (head === "council" || head === "preset") {
-        const restMatch = lower.match(/^(?:council|preset)\s+(?:--?)?(\S*)$/);
-        const rest = restMatch?.[1] ?? "";
-        return availableCouncils
-          .filter((c) => c.id.startsWith(rest))
-          .map((c) => ({
-            value: c.id,
-            label: c.id,
-            description: `${c.builtin ? "Built-in" : "Custom"} council (${c.personas.length} participants: ${c.personas.map((p) => p.name).join(", ")})`,
-          }));
-      }
-      const keywordOptions: CompletionOption[] = [
-        { value: "quick", label: "quick", description: "2-stage fast deliberation (Parallel drafts → Chairman synthesis)" },
-        { value: "deep", label: "deep", description: "3-stage debate (Drafts → Blind cross-critique → Synthesis)" },
-        { value: "debate", label: "debate", description: "Alias for deep (3-stage deliberation)" },
-        { value: "raw", label: "raw", description: "1-stage multi-perspective fan-out (no arbitration)" },
-        { value: "save", label: "save", description: "Persist decision record to .omp/scratch/debates/" },
-        { value: "record", label: "record", description: "Alias for save" },
-        { value: "actionable", label: "actionable", description: "Propose executable follow-up commands in verdict" },
-        { value: "verbose", label: "verbose", description: "Show detailed multi-stage discussions and critique transcripts" },
-        { value: "compact", label: "compact", description: "4-line ANSI verdict card" },
-        { value: "terse", label: "terse", description: "Alias for compact" },
-        { value: "summary", label: "summary", description: "Alias for compact" },
-        { value: "overlay", label: "overlay", description: "Open the interactive Council Verdict overlay" },
-        { value: "modal", label: "modal", description: "Alias for overlay" },
-        { value: "software", label: "software", description: "Use the default software triad (Minimalist / Architect / Security)" },
-        { value: "ml", label: "ml", description: "Use the ML-research triad (Model Architect / Eval Critic / Inference Engineer)" },
-        { value: "embedded", label: "embedded", description: "Use the embedded triad (Realtime Auditor / Hardware Safety / Baremetal Pragmatist)" },
-        { value: "firmware", label: "firmware", description: "Alias for embedded" },
-        { value: "ee", label: "ee", description: "Use the electrical-EE triad (Signal & Power Integrity / Component DFM / Safety)" },
-        { value: "hardware", label: "hardware", description: "Alias for ee" },
-        { value: "council", label: "council <name>", description: "Select council preset from .omp/council.yaml" },
-        { value: "preset", label: "preset <name>", description: "Alias for council <name>" },
-        ...subcommandOptions,
-      ];
-      for (const c of availableCouncils) {
-        if (!c.builtin) {
-          keywordOptions.push({
-            value: c.id,
-            label: c.id,
-            description: `Custom council (${c.personas.length} participants: ${c.personas.map((p) => p.name).join(", ")})`,
-          });
-        }
-      }
-      if (!lower) return keywordOptions;
-      // Strip any leading dashes so typing `--ml` or `ml` resolves cleanly to `ml`
-      const search = lower.replace(/^--?/, "");
-      const subMatches = subcommandOptions.filter((o) => o.value.startsWith(search));
-      if (subMatches.length > 0) return subMatches;
-      return keywordOptions.filter((o) => o.value.startsWith(search));
-    },
-    handler: (pi, { body, companionPaths }) => (args: string, ctx: CommandContext) => {
-      const override = process.env.MY_OMP_SKILLS_TEST_ROOT;
-      const root = override && override.trim() ? override.trim() : findRepoRoot() ?? process.cwd();
-      runCouncilCommand(pi, root, args, ctx, { body, companionPaths });
+      await sub.run(pi, rest, ctx);
     },
   },
 ];
+
+/** `/learn` and `/pitfall`: `recent [N]` lists in TS; anything else starts the write workflow. */
+function knowledgeCommand(opts: {
+  name: string;
+  kind: "record" | "pitfall";
+  customType: string;
+  description: string;
+  bodyPath: string;
+}): CommandSpec {
+  return {
+    name: opts.name,
+    description: opts.description,
+    bodyPath: opts.bodyPath,
+    companions: ["commands/learn/RECORD-FORMAT.md"],
+    customType: opts.customType,
+    getArgumentCompletions: (argumentPrefix: string) => {
+      if (argumentPrefix.includes(" ")) return null;
+      const lower = argumentPrefix.toLowerCase().replace(/^--/, "");
+      return "recent".startsWith(lower)
+        ? [{ value: "recent", label: "recent", description: `List recent ${opts.kind} entries` }]
+        : null;
+    },
+    handler: (pi, { body, companionPaths }) => async (args, ctx) => {
+      const r = await runRecentCommand({ kind: opts.kind, rawArgs: args, root: process.cwd(), pi, ctx });
+      if (r.handled) return;
+      await runDefaultHandler({
+        pi,
+        name: opts.name,
+        customType: opts.customType,
+        body,
+        args,
+        companionPaths,
+        ctx,
+      });
+    },
+  };
+}
+
+/** Repo root for local commands; MY_OMP_SKILLS_TEST_ROOT lets the selftest point them at a fixture. */
+function commandRoot(): string {
+  const override = process.env.MY_OMP_SKILLS_TEST_ROOT;
+  return override && override.trim() ? override.trim() : findRepoRoot();
+}
+
+interface FieldkitSubcommand {
+  name: string;
+  description: string;
+  /** Options for the text after `<name> `; values are relative to that text. */
+  complete?: (rest: string) => CompletionOption[];
+  run: (pi: ExtensionApi, args: string, ctx: CommandContext) => Promise<void> | void;
+}
+
+/** Start a model turn from a workflow body, the same way a body-backed command does. */
+function bodyTurn(name: string, bodyPath: string): FieldkitSubcommand["run"] {
+  return (pi, args, ctx) =>
+    runDefaultHandler({ pi, name, customType: undefined, body: loadBody(bodyPath), args, companionPaths: [], ctx });
+}
+
+function stateHeader(on: boolean, what: string, detail: string): CompletionOption {
+  return { value: "", label: `${on ? "●" : "○"}  ${what} is currently ${on ? "on" : "off"}`, description: detail };
+}
+
+function runHindsight(pi: ExtensionApi, args: string, ctx: CommandContext): void {
+  reloadHindsightConfig(); // edits to ~/.omp/hindsight.json apply on any invocation
+  const arg = args.trim().toLowerCase();
+  const on = isHindsightEnabled();
+  const next = arg === "status" || arg === "state" ? on : arg === "on" ? true : arg === "off" ? false : !on;
+  if (next !== on) setHindsightEnabled(next);
+  pi.sendMessage({ customType: "hindsight", content: `hindsight ${next ? "on" : "off"}`, display: true, attribution: "user" });
+  const { onMessage, offMessage } = hindsightToggleMessages();
+  ctx.ui?.notify?.(next ? onMessage : offMessage, "info");
+}
+
+function runAudits(pi: ExtensionApi, slug: string, ctx: CommandContext): void {
+  const root = commandRoot();
+  if (slug) {
+    const payload = getAuditCardPayload(root, slug);
+    if (payload.status === "missing") {
+      ctx.ui?.notify?.(`Audit report slug not found: ${slug}`, "warning");
+      return;
+    }
+    pi.sendMessage({ customType: "audit-card", display: true, attribution: "user", details: payload });
+    return;
+  }
+  const reportMtime = (rel: string | undefined): number => {
+    try {
+      return rel ? statSync(join(root, rel)).mtimeMs : 0;
+    } catch {
+      return 0;
+    }
+  };
+  const payloads = listAuditSlugs(root)
+    .map((s) => getAuditCardPayload(root, s))
+    .map((payload) => ({ payload, mtime: reportMtime(payload.root_report_path) }))
+    .sort((a, b) => b.mtime - a.mtime);
+  if (payloads.length === 0) {
+    ctx.ui?.notify?.("No audit reports in .omp/audits/", "info");
+    return;
+  }
+  for (const { payload } of payloads) {
+    pi.sendMessage({ customType: "audit-card", display: true, attribution: "user", details: payload });
+  }
+  ctx.ui?.notify?.(`Found ${payloads.length} audit report(s)`, "info");
+}
+
+function completeReference(rest: string): CompletionOption[] {
+  const lower = rest.toLowerCase();
+  const space = lower.indexOf(" ");
+  if (space < 0) {
+    return filterCompletions(
+      [
+        { value: "add ", label: "add", description: "Clone a reference repository from <url> [name]" },
+        { value: "update ", label: "update", description: "git pull an installed reference by <name>" },
+        { value: "remove ", label: "remove", description: "Delete an installed reference by <name>" },
+        { value: "list", label: "list", description: "List installed reference repositories" },
+      ],
+      lower,
+    );
+  }
+  const sub = lower.slice(0, space);
+  const arg = lower.slice(space + 1).trimStart();
+  const root = commandRoot();
+  if (sub === "add") {
+    const seen = new Set<string>();
+    const options: CompletionOption[] = [];
+    for (const slug of listResearchProjects(root).slice(0, 5)) {
+      const project = readProject(root, slug);
+      if (project.notFound) continue;
+      for (const ref of project.payload.discovered_references ?? []) {
+        if (seen.has(ref.url) || !(ref.url.toLowerCase().includes(arg) || ref.name.toLowerCase().includes(arg))) continue;
+        seen.add(ref.url);
+        options.push({ value: `add ${ref.url}`, label: `add ${ref.url}`, description: `Discovered in research: ${slug}` });
+      }
+    }
+    return options;
+  }
+  if (sub === "update" || sub === "remove") {
+    return listReferences(root)
+      .filter((name) => name.toLowerCase().startsWith(arg))
+      .map((name) => ({ value: `${sub} ${name}`, label: name, description: `${sub} reference repository` }));
+  }
+  return [];
+}
+
+const FIELDKIT_SUBCOMMANDS: FieldkitSubcommand[] = [
+  {
+    name: "timeline",
+    description: "Project digest card: commits, knowledge, research, tickets [N]",
+    complete: (rest) =>
+      filterCompletions(
+        ["5", "10", "15", "25", "50"].map((n) => ({ value: n, label: n, description: `Show latest ${n} events` })),
+        rest,
+      ),
+    run: (pi, args, ctx) => runTimelineCommand(pi, commandRoot(), args, ctx),
+  },
+  {
+    name: "tilt",
+    description: "Tilt-O-Meter, swear jar and rage leaderboard [reset|clear-all]",
+    complete: (rest) =>
+      filterCompletions(
+        [
+          { value: "reset", label: "reset", description: "Reset session strikes to 0 (DEFCON 5)" },
+          { value: "clear-all", label: "clear-all", description: "Clear all local project tilt data" },
+        ],
+        rest,
+      ),
+    run: (pi, args, ctx) => runTiltCommand(pi, commandRoot(), args, ctx),
+  },
+  {
+    name: "hindsight",
+    description: "Toggle the settle-time reflection pass [on|off|status]",
+    complete: (rest) => {
+      const on = isHindsightEnabled();
+      const state = on ? "on" : "off";
+      const options = filterCompletions(
+        [
+          { value: "on", label: "on", description: `Enable the reflection pass (currently ${state})` },
+          { value: "off", label: "off", description: `Disable the reflection pass (currently ${state})` },
+          { value: "status", label: "status", description: `Show the current state (${state})` },
+        ],
+        rest,
+      );
+      return rest.trim() === ""
+        ? [stateHeader(on, "Hindsight", on ? "reflection pass runs after each real-work turn" : "turns settle after the first pass"), ...options]
+        : options;
+    },
+    run: runHindsight,
+  },
+  {
+    name: "clarify",
+    description: "Toggle prompt clarification [on|off|debug|status]",
+    complete: (rest) => {
+      const on = isClarifyEnabled();
+      const state = on ? "on" : "off";
+      const debugState = isClarifyDebugEnabled() ? "on" : "off";
+      const options = filterCompletions(
+        [
+          { value: "on", label: "on", description: `Enable prompt clarification (currently ${state})` },
+          { value: "off", label: "off", description: `Disable prompt clarification (currently ${state})` },
+          { value: "debug", label: "debug", description: `Toggle debug mode (currently ${debugState})` },
+          { value: "status", label: "status", description: `Show clarification (${state}) and debug (${debugState}) state` },
+        ],
+        rest,
+      );
+      return rest.trim() === ""
+        ? [stateHeader(on, "Clarify", on ? "vague prompts are clarified before they reach the agent" : "prompts go to the agent as typed"), ...options]
+        : options;
+    },
+    run: (_pi, args, ctx) => toggleClarifyState(args, ctx),
+  },
+  {
+    name: "reference",
+    description: "Manage .omp/references/ [add <url> [name]|update <name>|remove <name>|list]",
+    complete: completeReference,
+    run: (pi, args, ctx) => runReferenceCommand(pi, commandRoot(), args, ctx),
+  },
+  {
+    name: "audits",
+    description: "Audit report cards from .omp/audits/ [<slug>]",
+    complete: (rest) =>
+      listAuditSlugs(commandRoot())
+        .filter((slug) => slug.toLowerCase().includes(rest.trim().toLowerCase()))
+        .map((slug) => ({ value: slug, label: slug, description: "Audit report" })),
+    run: (pi, args, ctx) => runAudits(pi, args.trim(), ctx),
+  },
+  {
+    name: "backlog",
+    description: "Triage status card for .omp/scratch issues",
+    run: (pi) => {
+      pi.sendMessage({
+        customType: "triage-status",
+        display: true,
+        attribution: "user",
+        details: getTriageStatusPayload(commandRoot()),
+      });
+    },
+  },
+  {
+    name: "issue",
+    description: "Report a fieldkit bug or feature request on GitHub <text>",
+    run: bodyTurn("fieldkit issue", "commands/plugin-issue/command.md"),
+  },
+  {
+    name: "math",
+    description: "Explain and demo native LaTeX math rendering",
+    run: bodyTurn("fieldkit math", "commands/math/command.md"),
+  },
+];
+
+function completeFieldkit(argumentPrefix: string): CompletionOption[] | null {
+  const space = argumentPrefix.indexOf(" ");
+  if (space < 0) {
+    const options = filterCompletions(
+      [
+        ...FIELDKIT_SUBCOMMANDS.map((s) => ({ value: s.complete ? `${s.name} ` : s.name, label: s.name, description: s.description })),
+        { value: "help", label: "help", description: "Show every subcommand" },
+      ],
+      argumentPrefix,
+    );
+    return options.length > 0 ? options : null;
+  }
+  const head = argumentPrefix.slice(0, space).toLowerCase();
+  const sub = FIELDKIT_SUBCOMMANDS.find((s) => s.name === head);
+  const options = sub?.complete?.(argumentPrefix.slice(space + 1)) ?? [];
+  return options.length > 0
+    ? options.map((o) => ({ ...o, value: o.value === "" ? "" : `${head} ${o.value}` }))
+    : null;
+}
 
 function loadBody(rel: string): string {
   const raw = readFileSync(join(ROOT, rel), "utf8");
@@ -1916,7 +1290,7 @@ async function dispatchCommandLine(pi: ExtensionApi, line: string, ctx: CommandC
   await invokeCommandSpec(pi, spec, (match[2] ?? "").trim(), ctx);
 }
 
-export default function (pi: ExtensionApi): void {
+export default function(pi: ExtensionApi): void {
   // Ensure default editor fallback for Ctrl+G when unconfigured in launch environment
   if (!process.env.EDITOR && !process.env.VISUAL) {
     process.env.EDITOR = "nvim";
@@ -1928,9 +1302,8 @@ export default function (pi: ExtensionApi): void {
   installKbIndexInjector(pi);
   installPolicy(pi);
   installKnowledgeTool(pi);
-  installClarify(pi);
+  installClarify(pi, join(ROOT, "src", "knowledge", "kb-search-worker.ts"));
   installHindsight(pi);
-  installHerdrTools(pi);
   installRoutinesTool(pi);
   installResearchReviewCardRenderer(pi);
   installResearchWaveProgressRenderer(pi);
@@ -1939,12 +1312,10 @@ export default function (pi: ExtensionApi): void {
   installResearchHelpRenderer(pi);
   installResearchErrorRenderer(pi);
   installAuditCardRenderer(pi);
-  installTicketBreakdownRenderer(pi);
   installTriageStatusRenderer(pi);
   installReferenceResultRenderer(pi);
   installTimelineRenderer(pi);
   installTilt(pi);
-  installCouncilVerdictRenderer(pi);
   installBootstrap(
     pi,
     COMMANDS.map((spec) => ({ name: spec.name, description: spec.description })),

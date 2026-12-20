@@ -1,6 +1,6 @@
 // Commands and Session Bootstrap Test Suite
 
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { filterCompletions } from "../src/core/completions.ts";
 import {
@@ -76,9 +76,9 @@ export async function runCommandsSuite(ctx: TestContext): Promise<void> {
   // Representative multi-turn invocations must not leave queued follow-up or
   // next-turn messages behind for the next user prompt.
   for (const [name, args] of [
-    ["record", "test record"],
+    ["learn", "test record"],
     ["pitfall", "test pitfall"],
-    ["council", "ml test topic"],
+    ["fieldkit", "issue the timeline card is empty"],
   ] as const) {
     sent.length = 0;
     ctx.customMessages.length = 0;
@@ -143,7 +143,7 @@ export async function runCommandsSuite(ctx: TestContext): Promise<void> {
     if (!bootText.includes("omp-fieldkit:available-commands")) {
       fail("bootstrap: injected message missing marker");
     }
-    if (!bootText.includes("/record") || !bootText.includes("/pitfall")) {
+    if (!bootText.includes("/learn") || !bootText.includes("/pitfall") || !bootText.includes("/fieldkit")) {
       fail("bootstrap: injected message does not list commands");
     }
   }
@@ -232,169 +232,60 @@ export async function runCommandsSuite(ctx: TestContext): Promise<void> {
   const brokenRefs = findBrokenSkillReferences(".");
   if (brokenRefs.length > 0) fail(`broken skill references:\n${brokenRefs.join("\n")}`);
 
-  // 8. /council subcommand routing + completions
-  const councilSpec = registered["council"];
-  if (!councilSpec) fail("/council not registered");
-  const complete = (prefix: string) => {
-    const fn = councilSpec.getArgumentCompletions;
-    if (!fn) return [];
-    return fn(prefix) ?? [];
-  };
-
-  // The completer returns ONLY clean natural keywords (zero -- prefixes).
-  const allOptions = complete("");
-  if (allOptions.some((o) => o.value.startsWith("--"))) {
-    fail(`/council completions must NOT contain -- prefixes: found ${allOptions.filter((o) => o.value.startsWith("--")).map((o) => o.value).join(", ")}`);
+  // 8. /fieldkit: completions narrow to subcommand heads, then complete inside one.
+  const fieldkitCmd = registered["fieldkit"];
+  const completeFieldkit = (prefix: string) => fieldkitCmd?.getArgumentCompletions?.(prefix) ?? [];
+  const heads = completeFieldkit("").map((o) => o.label);
+  for (const sub of ["timeline", "tilt", "hindsight", "clarify", "reference", "audits", "backlog", "issue", "math", "help"]) {
+    if (!heads.includes(sub)) fail(`/fieldkit completions missing subcommand: ${sub}`);
   }
-  const expectedValues = [
-    "software", "ml", "embedded", "firmware", "ee", "hardware",
-    "overlay", "modal", "preset", "council", "quick", "deep", "debate",
-    "save", "record", "actionable", "compact", "list", "init",
-  ];
-  for (const v of expectedValues) {
-    if (!allOptions.some((o) => o.value === v)) {
-      fail(`/council completion missing natural keyword: ${v}`);
-    }
+  const tHeads = completeFieldkit("t").map((o) => o.label);
+  if (JSON.stringify(tHeads) !== JSON.stringify(["timeline", "tilt"])) {
+    fail(`/fieldkit 't' should narrow to timeline, tilt; got ${JSON.stringify(tHeads)}`);
   }
+  const timelineOpts = completeFieldkit("timeline 1").map((o) => o.value);
+  if (JSON.stringify(timelineOpts) !== JSON.stringify(["timeline 10", "timeline 15"])) {
+    fail(`/fieldkit 'timeline 1' should offer the full argument line; got ${JSON.stringify(timelineOpts)}`);
+  }
+  const clarifyOpts = completeFieldkit("clarify d").map((o) => o.value);
+  if (JSON.stringify(clarifyOpts) !== JSON.stringify(["clarify debug"])) {
+    fail(`/fieldkit 'clarify d' should offer clarify debug; got ${JSON.stringify(clarifyOpts)}`);
+  }
+  if (completeFieldkit("").some((o) => o.value.startsWith("--"))) fail("/fieldkit completions must not use -- prefixes");
 
-  // Filtering: typing "ml" or "--ml" both cleanly resolve to "ml".
-  const mlFromBare = complete("ml");
-  if (mlFromBare.length === 0 || mlFromBare[0].value !== "ml") fail("/council 'ml' completion");
-  const mlFromDash = complete("--ml");
-  if (mlFromDash.length === 0 || mlFromDash[0].value !== "ml") fail("/council '--ml' completion fallback");
-
-  // Custom councils from council.yaml surface in completions when
-  // MY_OMP_SKILLS_TEST_ROOT points at a temp dir containing one.
-  const completionTmp = createTempFixture("council-completions-");
-  const prevCompletionRoot = process.env.MY_OMP_SKILLS_TEST_ROOT;
-  process.env.MY_OMP_SKILLS_TEST_ROOT = completionTmp.dir;
-  try {
-    mkdirSync(join(completionTmp.dir, ".omp"), { recursive: true });
-    writeFileSync(
-      join(completionTmp.dir, ".omp", "council.yaml"),
-      [
-        "councils:",
-        "  my-custom-team:",
-        "    - name: Team Lead",
-        "    - name: Analyst",
-        "    - name: Skeptic",
-        "",
-      ].join("\n"),
-      "utf8",
-    );
-    const withCustom = complete("");
-    const customOpt = withCustom.find((o) => o.value === "my-custom-team");
-    if (!customOpt) {
-      fail(`/council completions missing custom council id: ${JSON.stringify(withCustom.map((o) => o.value))}`);
-    } else if (!customOpt.description?.includes("my-custom-team") && !customOpt.description?.includes("Custom council")) {
-      fail(`/council custom council description unexpected: ${customOpt.description}`);
-    }
-    // council/preset heads offer all council ids (built-in + custom) matching rest.
-    const presetOptions = complete("preset my-c");
-    if (!presetOptions.some((o) => o.value === "my-custom-team")) {
-      fail(`/council 'preset my-c' completion missing my-custom-team: ${JSON.stringify(presetOptions)}`);
-    }
-    const councilOptions = complete("council default");
-    if (!councilOptions.some((o) => o.value === "default-triad")) {
-      fail(`/council 'council default' completion missing default-triad: ${JSON.stringify(councilOptions)}`);
-    }
-  } finally {
-    if (prevCompletionRoot === undefined) delete process.env.MY_OMP_SKILLS_TEST_ROOT;
-    else process.env.MY_OMP_SKILLS_TEST_ROOT = prevCompletionRoot;
-    completionTmp.cleanup();
+  // An unknown subcommand warns and starts no turn.
+  {
+    const before = ctx.customMessages.length;
+    const notes: string[] = [];
+    await fieldkitCmd?.handler("nope", { ui: { notify: (m: string) => notes.push(m) } });
+    if (ctx.customMessages.length !== before || sent.length !== 0) fail("/fieldkit nope: must not emit messages");
+    if (!notes.some((n) => n.includes("Unknown /fieldkit subcommand"))) fail("/fieldkit nope: no warning");
   }
 
-  // Subcommand filtering: typing "init" surfaces init + force (no -- prefix).
-  const initOnly = complete("init");
-  if (initOnly.length === 0 || initOnly[0].value !== "init") fail("/council init completion");
-  if (!initOnly.some((o) => o.value === "force")) fail("/council init force completion");
-  if (initOnly.some((o) => o.value.startsWith("--"))) fail("/council init completions should not have -- prefix");
-  // /council list routes through the runCouncilCommand subcommand path and
-  // emits a customType=council-verdict listing message (no deliberation).
-  sent.length = 0;
-  const getCustomType = (m: Record<string, unknown>): string | undefined =>
-    typeof m.customType === "string" ? m.customType : undefined;
-
-  sent.length = 0;
-  ctx.customMessages.length = 0;
-  await registered["council"].handler("list", {});
-  const listMsgs = ctx.customMessages.filter((m) => getCustomType(m) === "council-verdict");
-  if (listMsgs.length === 0) fail("/council list: no council-verdict message");
-  // /council init scaffolds the YAML config — point the test at a tmp dir so
-  // we never write into the real repo's .omp/ from CI.
-  const tmp = createTempFixture("council-init-");
-  const prevRoot = process.env.MY_OMP_SKILLS_TEST_ROOT;
-  process.env.MY_OMP_SKILLS_TEST_ROOT = tmp.dir;
-  try {
-    sent.length = 0;
+  // `/fieldkit issue` starts a model turn whose body carries the user's text.
+  {
     ctx.customMessages.length = 0;
-    await registered["council"].handler("init force", {});
-    const initMsgs = ctx.customMessages.filter((m) => getCustomType(m) === "council-verdict");
-    if (initMsgs.length === 0) fail("/council init: no council-verdict message");
-    if (!existsSync(join(tmp.dir, ".omp", "council.yaml"))) {
-      fail("/council init: .omp/council.yaml not created in test root");
+    ctx.customMessageOptions.length = 0;
+    await fieldkitCmd?.handler("issue timeline card is empty", {});
+    const idx = ctx.customMessages.findIndex((m) => m.display === false);
+    const body = String(ctx.customMessages[idx]?.content ?? "");
+    if (!body.includes("hae-banko/omp-fieldkit") || !body.includes("timeline card is empty")) {
+      fail("/fieldkit issue: hidden body missing the plugin-issue workflow or the user's text");
     }
-  } finally {
-    if (prevRoot === undefined) delete process.env.MY_OMP_SKILLS_TEST_ROOT;
-    else process.env.MY_OMP_SKILLS_TEST_ROOT = prevRoot;
-    tmp.cleanup();
+    if (ctx.customMessageOptions[idx]?.triggerTurn !== true) fail("/fieldkit issue: body must trigger the turn");
   }
 
-  // Council deliberation message options: the hidden command workflow body must
-  // dispatch via { triggerTurn: true } without deliverAs ("nextTurn" would leak
-  // council instructions into subsequent turns), and the placeholder verdict
-  // card must NOT pass deliverAs: "followUp" (which queued an extra user turn).
-  sent.length = 0;
-  ctx.customMessages.length = 0;
-  ctx.customMessageOptions.length = 0;
-  await registered["council"].handler("ml Should we use GQA?", {});
-  const optFor = (m: Record<string, unknown>): Record<string, unknown> | undefined => {
-    const idx = ctx.customMessages.indexOf(m);
-    return idx >= 0 ? ctx.customMessageOptions[idx] : undefined;
-  };
-  const commandMsg = ctx.customMessages.find((m) => getCustomType(m) === "command:council");
-  if (!commandMsg) {
-    fail("/council: no command:council custom message for deliberation");
-  } else {
-    const commandOpts = optFor(commandMsg);
-    if (!commandOpts) {
-      fail("/council: command:council message sent without options");
-    } else {
-      if (commandOpts.triggerTurn !== true) {
-        fail(`/council: command:council message must pass triggerTurn: true, got ${JSON.stringify(commandOpts)}`);
-      }
-      if (commandOpts.deliverAs === "nextTurn") {
-        fail("/council: command:council message must NOT use deliverAs: nextTurn (leaks prompt into later turns)");
-      }
-    }
-  }
-  const verdictMsg = ctx.customMessages.find((m) => getCustomType(m) === "council-verdict");
-  if (!verdictMsg) {
-    fail("/council: no council-verdict placeholder message");
-  } else {
-    const verdictOpts = optFor(verdictMsg);
-    if (verdictOpts && verdictOpts.deliverAs === "followUp") {
-      fail("/council: council-verdict placeholder must NOT use deliverAs: followUp (queues a stray user turn)");
-    }
+  // `/learn recent` and `/learn --recent` both list without a model turn.
+  for (const args of ["recent", "--recent"]) {
+    ctx.customMessages.length = 0;
+    await registered["learn"].handler(args, {});
+    if (ctx.customMessages.some((m) => m.display === false)) fail(`/learn ${args}: must not start a workflow turn`);
   }
 
-  // 9. /timeline argument completions
-  const timelineSpec = registered["timeline"];
-  if (!timelineSpec) fail("/timeline not registered");
-  const timelineCompleter = timelineSpec.getArgumentCompletions;
-  if (!timelineCompleter) {
-    fail("/timeline: getArgumentCompletions not defined");
-  } else {
-    const timelineOpts = timelineCompleter("") ?? [];
-    if (!timelineOpts.some((o) => o.value === "5") || !timelineOpts.some((o) => o.value === "15")) {
-      fail("/timeline: missing expected numeric completions");
-    }
-  }
-
-  // D55: `/audit list` shows every audit report (not just the newest), zero-turn.
-  const auditCmd = registered["audit"];
+  // D55: `/fieldkit audits` shows every audit report (not just the newest), zero-turn.
+  const auditCmd = registered["fieldkit"];
   if (!auditCmd) {
-    fail("/audit: command not registered");
+    fail("/fieldkit: command not registered");
   } else {
     const fixture = createTempFixture("audit-list-");
     const prevCwd = process.cwd();
@@ -419,7 +310,7 @@ export async function runCommandsSuite(ctx: TestContext): Promise<void> {
       process.chdir(fixture.dir);
       const messagesBefore = ctx.customMessages.length;
       const sentBefore = sent.length;
-      await auditCmd.handler("list", createInteractiveCommandContext());
+      await auditCmd.handler("audits", createInteractiveCommandContext());
       const shown = ctx.customMessages
         .slice(messagesBefore)
         .filter((m) => m.customType === "audit-card")
@@ -429,11 +320,11 @@ export async function runCommandsSuite(ctx: TestContext): Promise<void> {
         });
       for (const slug of ["alpha", "beta", "legacy"]) {
         if (!shown.includes(slug)) {
-          fail(`D55: /audit list did not show audit "${slug}" (shown: ${shown.join(", ") || "none"})`);
+          fail(`D55: /fieldkit audits did not show audit "${slug}" (shown: ${shown.join(", ") || "none"})`);
         }
       }
-      if (sent.length !== sentBefore) {
-        fail("D55: /audit list queued an agent turn");
+      if (sent.length !== sentBefore || ctx.customMessages.slice(messagesBefore).some((m) => m.display === false)) {
+        fail("D55: /fieldkit audits queued an agent turn");
       }
     } finally {
       process.chdir(prevCwd);
@@ -460,23 +351,6 @@ export async function runCommandsSuite(ctx: TestContext): Promise<void> {
     }
   }
 
-  const councilCmd = registered["council"];
-  if (councilCmd) {
-    const interactiveCtx = createInteractiveCommandContext((call) => call.component.handleInput?.("q"));
-    await councilCmd.handler("--overlay test topic", interactiveCtx);
-    if (interactiveCtx.customCalls.length === 0) {
-      fail("/council: expected ctx.ui.custom to be invoked in interactive mode");
-    } else {
-      const call = interactiveCtx.customCalls[0];
-      const lines80 = call.renderedFrames[80];
-      if (!lines80 || lines80.length === 0) {
-        fail("/council: rendered 0 lines in interactive verdict overlay");
-      }
-      if ((call.result as { action?: string } | undefined)?.action !== "dismiss") {
-        fail("/council: 'q' did not dismiss the overlay through done()");
-      }
-    }
-  }
 
   // 11. Full-sweep interactive invocation across all commands
   // Ensures every command executes safely when ctx.hasUI is true without crashing

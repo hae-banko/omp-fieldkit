@@ -17,7 +17,7 @@ instead of reconstructing from scratch. Search is cheaper than recreate.
 - **Read-only**: never execute anything from a reference, never edit its
   files. Consultation is reading and searching only.
 - To change a reference (update, remove, add), propose the user-invoked
-  `/reference` command — never do it yourself.
+  `/fieldkit reference` command — never do it yourself.
 
 ## When to consult
 
@@ -37,10 +37,10 @@ mistakes are to detect:
 1. Check `.omp/references/` — walk up from cwd to the repo root. The corpus
    is gitignored, so routine search skips it; search it explicitly with
    `grep`/`glob`/`read` scoped to the relevant reference directory.
-2. If the system isn't there, **propose** `/reference add <url>` to the
+2. If the system isn't there, **propose** `/fieldkit reference add <url>` to the
    user — never clone on your own. Acquisition is user-invoked by design
    (permission gate for potentially malicious repos).
-3. When consultation yields a durable finding, propose `/record` for it —
+3. When consultation yields a durable finding, propose `/learn` for it —
    promotion into the knowledge base is the user's decision.
 
 ## Boundary

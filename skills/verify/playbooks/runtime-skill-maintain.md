@@ -45,7 +45,7 @@ Completion criterion: A unified verification plan is assembled and unmapped user
 
 The coordinating agent drives each feature live following the skill's `Launch` and `Drive` instructions:
 - Run the `Doctor` check before the first drive and after any unexpected error.
-- Drive every mapped feature at least once through the designated harness (CLI/TUI via PTY/`herdr`, web via `browser`, or HTTP via `curl`).
+- Drive every mapped feature at least once through the designated harness (CLI/TUI via PTY or Tern, web via `browser`, or HTTP via `curl`).
 - Confirm that captured screenshots, transcripts, and logs are written to the artifact directory.
 - Execute cleanup. Verify that proof artifacts remain on disk after teardown completes.
 

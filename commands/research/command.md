@@ -275,7 +275,7 @@ Show summary to the user for confirmation.
 
 - **Append-only.** Never overwrite or modify an existing project directory — a new run on the same topic is a new dated directory. (Editing `outline.yaml`/`fields.yaml`/`research.md` while the project is still in its outline phase is part of the workflow; once `/research-deep` completes, treat the project as closed.)
 - **Timestamped names.** The directory date is the creation date; keep it truthful.
-- **Indexed.** Every new project appends one line to `INDEX.md` — same convention as `/record` and `/pitfall`.
+- **Indexed.** Every new project appends one line to `INDEX.md` — same convention as `/learn` and `/pitfall`.
 
 ## Follow-up Commands
 

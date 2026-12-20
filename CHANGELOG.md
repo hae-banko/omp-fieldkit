@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.84.0] - 2026-12-20
+
+Fewer commands, same workflows. Over 90 days only `/record`, `/pitfall`, `/omp-setup`, `/research` and `/omp-handoff` were typed, so the other 29 commands are folded into skill playbooks or one `/fieldkit` command. herdr support is removed.
+
+### Added
+
+- **Goldfish review.** `review` gains `design-doc`: fresh-context reviewers (comprehension, zoom-out, implementation readiness + codebase details, design critic) read a design doc with no author context, then every finding is resolved as fix, contest, escalate or decline, with at most one re-audit. `verify` gains `doc-drift`: each doc claim is checked against the code and classed missing, intentional or unexplained. The hidden `principles` skill gains `goldfish-isolation`. Ideas from google/elephant-goldfish-model (Apache-2.0), rewritten.
+- **`deliver` skill** with `spec`, `tickets`, `implement`, `triage` and `wayfinder` playbooks.
+- **`/fieldkit <sub>`**: `timeline`, `tilt`, `hindsight`, `clarify`, `reference`, `audits`, `backlog`, `issue`, `math`, `help`, with completions for every subcommand and argument.
+
+### Changed
+
+- **`/record` is now `/learn`.** omp 19.8 ships a built-in `/record`, so fieldkit's was skipped at startup. `/learn recent` and `/pitfall recent` list entries (`--recent` still works).
+- **Knowledge search no longer freezes the UI.** The per-turn `<relevant-knowledge>` search ran on the UI thread and blocked it up to 2.1 s on WSL-mounted repos. It now runs in a worker with a 500 ms deadline; a slower search skips injection for that turn.
+- Moved command workflows, now playbooks:
+
+  | Old command | Now |
+  | --- | --- |
+  | `/to-spec`, `/to-tickets`, `/implement`, `/triage`, `/wayfinder` | `deliver` playbooks |
+  | `/grill-me`, `/grill-with-docs` | `grilling` skill (docs step links `design/domain-model`) |
+  | `/improve-codebase-architecture` | `design/deepening-scan` |
+  | `/council` | `design/council` (real subagents; the TypeScript engine, overlay, signing and `.omp/council.yaml` are gone) |
+  | `/audit` | `review/audit`; listing is `/fieldkit audits` |
+  | `/teach` | `show-me/teach` |
+  | `/routinize` | `improve-skills/routinize` (`run_routine` tool unchanged) |
+  | `/ponytail`, `/ponytail-review`, `/ponytail-debt`, `/ponytail-audit` | `ponytail` skill and the `review` over-engineering playbooks |
+  | `/writing-great-skills` | `improve-skills/author` |
+  | `/timeline`, `/tilt`, `/hindsight`, `/clarify`, `/reference`, `/plugin-issue`, `/math` | `/fieldkit timeline\|tilt\|hindsight\|clarify\|reference\|issue\|math` |
+  | `/ask-me` | dropped; the session bootstrap lists the commands |
+
+- `improve-skills/from-sessions` mines past sessions with the eval `archive` namespace instead of the retired `seance` subagents.
+
+### Removed
+
+- **herdr**: the `herdr_layout`, `herdr_pane`, `herdr_agent` tools and the `using-herdr` skill.
+- The `council` skill (now a `design` playbook) and the `ticket-breakdown` card, which nothing emitted any more.
+
+### Fixed
+
+- Three failing selftests. A stray `/tmp/.omp` (left by omp sessions started in `/tmp`) made every temp fixture resolve to `/tmp` as its repo root; fixtures now anchor their own root, and `findRepoRoot` takes a fixture boundary in tests.
+
 ## [0.83.0] - 2026-11-27
 
 ### Fixed

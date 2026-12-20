@@ -30,18 +30,15 @@ Kinds: **explicit** = a named state field or enum drives behavior; **implicit** 
 | WorkspaceContextResolver | implicit | §2 | process-shared module (`workspaceCache`) |
 | BacklogTriageClassifier | implicit | §2 | per-call |
 | AuditCardStatus | implicit | §2 | per-call |
-| FrontierTicketWalker | implicit | §2 | per-call |
 | ReferenceCorpus | implicit | §2 | on-disk (`.omp/references/<name>/`), one machine per directory name |
 | RoutinesExecution | implicit | §2 | per-binding closure & process-shared cache |
-| HerdrWaitOutputLoop | explicit | §2 | per-call |
-| HerdrAgentSettlement | implicit | §2 | per-call |
 | RecentCommandBypass | implicit | §2 | per-call |
 | Policy Guard (`policy.ts`) | implicit | §3 | process-shared module + on-disk |
 | Ingest Counter & Status Widget (`kb-ingest-status.ts`) | implicit | §3 | per-binding closure + process-shared per-session map `sessionIngestStates` |
 | Guardrail Block Counter & Detail Ring (`kb-guard-status.ts`) | implicit | §3 | per-binding closure + process-shared per-session map `sessionGuardStates` |
 | System Prompt Knowledge Index Injector (`kb-index-injector.ts`) | implicit | §3 | per-call (`before_agent_start` chain); no retained state |
 | Knowledge Root Cache (`knowledge.ts`) | implicit | §3 | process-shared module `Map<string, string \| null>` |
-| Audit Report Lifecycle (`commands/audit/`, `policy.ts`) | explicit | §3 | on-disk + policy guard |
+| Audit Report Lifecycle (audit playbook, `policy.ts`) | explicit | §3 | on-disk + policy guard |
 | Knowledge Base Query Engine (`knowledge.ts`) | implicit | §3 | per-call read-only query engine |
 | KB Search Index (`kb-index.ts`) | implicit, model-checked | §3 | on-disk cache `.omp/cache/kb-index.sqlite`, shared by every session and process on the repo |
 | Research Project On-Disk Lifecycle | implicit | §4 | on-disk filesystem state & front-matter metadata |
@@ -51,18 +48,12 @@ Kinds: **explicit** = a named state field or enum drives behavior; **implicit** 
 | Interactive Research Dashboard Overlay Component (Reducer) | explicit | §4 | per-instance custom overlay component |
 | Research Card Freshness Derivation | explicit | §4 | per-call freshness derivation |
 | Research Status-Line Pin | explicit | §4 | session/UI status line (`ctx.ui.setStatus`) |
-| Council Deliberation Lifecycle | implicit | §5 | per-binding closure (main session & subagents) |
-| Council Configuration & YAML Parser | explicit | §5 | per-call parser reading on-disk `.omp/council.yaml` |
-| CLI Argument & Subcommand Parser | implicit | §5 | per-call argument tokenizer |
-| Interactive Verdict Overlay Reducer | explicit | §5 | per-modal instance state |
-| Star Chamber Semantic Consensus Partitioner | implicit | §5 | per-call analytical helper (test-only helper at runtime; LLM acts as chairman in workflow stage 3) |
-| Decision Record Persistence & Frontmatter Parser | implicit | §5 | on-disk `.omp/scratch/debates/` markdown records |
-| Bootstrap Injection Machine | implicit | §6 | per-request provider context (`context` event, R6) |
-| Hindsight Reflection Loop Machine | implicit | §6 | process-shared module + per-session state |
-| Clarify Prompt Interception Machine | implicit | §6 | process-shared module + per-prompt token matching |
-| System Prompt Contributor Chain (`before_agent_start`) | implicit | §6 | per-turn, runtime-owned |
-| Tilt DEFCON Swear Jar Machine | implicit & persisted | §6 | repository root on disk (`<root>/.omp/tilt.json`), global disk (`~/.omp/tilt.json`), and in-memory session strikes |
-| Timeline History Aggregator | stateless | §6 | per-call execution |
+| Bootstrap Injection Machine | implicit | §5 | per-request provider context (`context` event, R6) |
+| Hindsight Reflection Loop Machine | implicit | §5 | process-shared module + per-session state |
+| Clarify Prompt Interception Machine | implicit | §5 | process-shared module + per-prompt token matching |
+| System Prompt Contributor Chain (`before_agent_start`) | implicit | §5 | per-turn, runtime-owned |
+| Tilt DEFCON Swear Jar Machine | implicit & persisted | §5 | repository root on disk (`<root>/.omp/tilt.json`), global disk (`~/.omp/tilt.json`), and in-memory session strikes |
+| Timeline History Aggregator | stateless | §5 | per-call execution |
 
 ## 2. Core dispatch, workspace roots & tools
 
@@ -112,46 +103,25 @@ Kinds: **explicit** = a named state field or enum drives behavior; **implicit** 
 
 
 ### AuditCardStatus — implicit
-**Where:** `src/index.ts` (`getAuditCardPayload`, `/audit` handler); scope = per-call, read-only over `.omp/audits/`
+**Where:** `src/index.ts` (`getAuditCardPayload`, `runAudits`); scope = per-call, read-only over `.omp/audits/`
 **States:**
 | State | Encoding | Meaning |
 |---|---|---|
 | `Unparsed` | report (`overview.md`, legacy `report.md`, or `<slug>.md`) read into string | Raw frontmatter present |
 | `StatusExtracted` | Status captured and cleaned | Stripped of inline YAML `#` comments |
-| `NotFound` | explicit slug matches no entry | `not_found: true`; handler notifies instead of rendering |
+| `NotFound` | explicit slug matches no entry | `status: "missing"`; handler notifies instead of rendering |
 
 **Invariants:**
 - `I1`: Captured status never retains a trailing `#` comment or whitespace.
-- `I2`: `/audit list` renders one card per report under `.omp/audits/`, newest report first; `status`/`view`/`--recent` render one card (named slug, else the newest by name). All are zero-turn.
+- `I2`: `/fieldkit audits` renders one card per report under `.omp/audits/`, newest report first; `/fieldkit audits <slug>` renders one card. Both are zero-turn.
 
 **Transitions:**
 | From | Trigger | Guard | To | Effect |
 |---|---|---|---|---|
 | `Unparsed` | frontmatter status match | `statusMatch[1]` exists | `StatusExtracted` | `/#.*$/` removed, trimmed; empty → `active` |
-| — | `/audit list` | ≥ 1 report | one `StatusExtracted` per slug | one `audit-card` per report, sorted by report mtime desc |
-| — | `/audit list` | no reports | — | notice: `/audit <topic>` creates one |
-| — | `/audit status\|view <slug>` | slug unknown | `NotFound` | warning notice, no card |
-
-### FrontierTicketWalker — implicit
-**Where:** `src/core/locators.ts:369-498`; scope = per-call
-**States:**
-| State | Encoding | Meaning |
-|---|---|---|
-| `Collecting` | Scanning `.omp/scratch/` and `.scratch/` | Parsing tickets with feature, status, and blockers |
-| `Resolving` | Evaluating unblocked tickets | Checking ticket blockers against resolved tickets |
-| `Found` | Unblocked ticket located | Returns `FrontierTicket` |
-| `None` | All tickets resolved or blocked | Returns `null` |
-
-**Invariants:**
-- `I1`: Dependency slug resolution is strictly scoped to the same feature (`src/core/locators.ts:474-489`). A resolved ticket in feature A never satisfies a dependency in feature B.
-
-**Transitions:**
-| From | Trigger | Guard | To | Effect | Code |
-|---|---|---|---|---|---|
-| `Collecting` | Tickets collected | `allTickets.length > 0` | `Resolving` | Builds `resolvedSlugsByFeature: Map<string, Set<string>>` | `src/core/locators.ts:474-484` |
-| `Resolving` | Evaluating ticket `t` | `!t.isResolved && t.blockedBy.every(dep => resolvedForFeature.has(dep))` | `Found` | Returns `FrontierTicket` | `src/core/locators.ts:488-497` |
-| `Resolving` | All tickets evaluated | no unblocked ticket found | `None` | Returns `null` | `src/core/locators.ts:499` |
-
+| — | `/fieldkit audits` | ≥ 1 report | one `StatusExtracted` per slug | one `audit-card` per report, sorted by report mtime desc |
+| — | `/fieldkit audits` | no reports | — | no-reports notice |
+| — | `/fieldkit audits <slug>` | slug unknown | `NotFound` | warning notice, no card |
 
 ### ReferenceCorpus — implicit
 **Where:** `src/features/references.ts` (`addReference`, `updateReference`, `removeReference`, `listCorpus`), `src/core/locators.ts` (`listReferences`, `listUnmanagedReferences`); scope = on-disk (`.omp/references/<name>/`), one machine per directory name
@@ -164,21 +134,21 @@ Kinds: **explicit** = a named state field or enum drives behavior; **implicit** 
 
 **Invariants:**
 - `I1`: A failed clone removes its partial target directory.
-- `I2`: Unmanaged directories are listed by `/reference list` and removable with `/reference remove <name>`.
+- `I2`: Unmanaged directories are listed by `/fieldkit reference list` and removable with `/fieldkit reference remove <name>`.
 - `I3`: Every refusal names a command that works for that state: `update` only for the same repository, `remove` for leftovers, `add <url> <other-name>` for a different repository under the same name.
 - `I4`: `<name>` (derived or explicit) is one safe path segment — never `..`, `/`, or a leading `.` (`safeReferenceTarget`).
 
 **Transitions:**
 | From | Trigger | Guard | To | Effect |
 |---|---|---|---|---|
-| `NonExistent` | `/reference add <url> [name]` | clone succeeds | `Installed(url)` | clones into `.omp/references/<name>` |
-| `NonExistent` | `/reference add <url> [name]` | clone fails | `NonExistent` | `rmSync` partial target, error |
-| any | `/reference add <url> <name>` | `name` unsafe | unchanged | rejected, nothing written |
-| `Installed(o)` | `/reference add <url> [name]` | `normalizeRepoUrl(o) === normalizeRepoUrl(url)` | `Installed(o)` | "already exists — use /reference update <name>" |
-| `Installed(o)` | `/reference add <url> [name]` | origins differ | `Installed(o)` | "already exists (origin: o) — use /reference add <url> <other-name>" |
-| `UnmanagedLeftover` | `/reference add <url> [name]` | — | `UnmanagedLeftover` | advises `/reference remove <name>` |
-| `Installed(o)` | `/reference update <name>` | — | `Installed(o)` | `git pull`, reports HEAD before → after |
-| `Installed` \| `UnmanagedLeftover` | `/reference remove <name>` | target exists | `NonExistent` | `rmSync` |
+| `NonExistent` | `/fieldkit reference add <url> [name]` | clone succeeds | `Installed(url)` | clones into `.omp/references/<name>` |
+| `NonExistent` | `/fieldkit reference add <url> [name]` | clone fails | `NonExistent` | `rmSync` partial target, error |
+| any | `/fieldkit reference add <url> <name>` | `name` unsafe | unchanged | rejected, nothing written |
+| `Installed(o)` | `/fieldkit reference add <url> [name]` | `normalizeRepoUrl(o) === normalizeRepoUrl(url)` | `Installed(o)` | advises `update <name>` |
+| `Installed(o)` | `/fieldkit reference add <url> [name]` | origins differ | `Installed(o)` | names existing origin and advises `add <url> <other-name>` |
+| `UnmanagedLeftover` | `/fieldkit reference add <url> [name]` | — | `UnmanagedLeftover` | advises `remove <name>` |
+| `Installed(o)` | `/fieldkit reference update <name>` | — | `Installed(o)` | `git pull`, reports HEAD before → after |
+| `Installed` \| `UnmanagedLeftover` | `/fieldkit reference remove <name>` | target exists | `NonExistent` | `rmSync` |
 
 ### RoutinesExecution — implicit
 **Where:** `src/features/routines.ts:209-243, 301-331, 420-464`; scope = per-binding closure & process-shared cache
@@ -205,41 +175,11 @@ Kinds: **explicit** = a named state field or enum drives behavior; **implicit** 
 | `ParsingManifest` | `JSON.parse` fails | `manifest.json` exists | `ManifestCorrupted` | Returns error ToolResult immediately | `src/features/routines.ts:316-330` |
 
 
-### HerdrWaitOutputLoop — explicit
-**Where:** `src/features/herdr-tools.ts:285-321`; scope = per-call
-**States:**
-| State | Encoding | Meaning |
-|---|---|---|
-| `Validating` | Checking match pattern | Rejects empty match |
-| `Polling` | Loop reading pane text | Polling pane output every 1000ms |
-| `Matched` | `lastText.includes(match)` | Exact literal match detected |
-| `TimedOut` | `Date.now() >= deadline` | Match not detected within timeout |
-
-**Invariants:**
-- `I1`: Empty match string is rejected immediately (`src/features/herdr-tools.ts:287-292`).
-- `I2`: Matches are literal string checks (`lastText.includes(match)`), preventing accidental regex metacharacter misinterpretation (`src/features/herdr-tools.ts:310`).
-
-
-### HerdrAgentSettlement — implicit
-**Where:** `src/features/herdr-tools.ts:421-469`; scope = per-call
-**States:**
-| State | Encoding | Meaning |
-|---|---|---|
-| `PromptSubmitted` | Running `herdr agent prompt <target> <text> --wait --until idle --until done --until blocked --timeout <ms>` | Awaiting herdr settlement |
-| `Settled` | Subprocess exits successfully | Agent observed settled after submission |
-| `TimedOut` | Subprocess returns timeout or prompt stalled | Reports timeout explicitly |
-
-**Invariants:**
-- `I1`: `prompt` uses herdr's atomic submission and post-submission wait (`--wait --until idle --until done --until blocked --timeout <ms>`) (`src/features/herdr-tools.ts:423-440`).
-- `I2`: `wait` passes `--until` (never `--status`) (`src/features/herdr-tools.ts:454`).
-- `I3`: `send` maps to `agent prompt <target> <text>` (herdr 0.8.2 non-waiting submit primitive; the old 0.7 `agent send` was the submit half of prompt) (`src/features/herdr-tools.ts:468`).
-- `I4`: Timeout is reported as timeout, not false settlement (`src/features/herdr-tools.ts:442-446`).
-
-
 ### RecentCommandBypass — implicit
-**Where:** `src/features/recent-command.ts:40-46`; scope = per-call
+**Where:** `isRecentArgs` and `parseRecentCount` in `src/features/recent-command.ts`; scope = per-call
 **Invariants:**
-- `I1`: `parseRecentCount` clamps non-positive or invalid counts to `DEFAULT_LIMIT` (`src/features/recent-command.ts:44`).
+- `I1`: `parseRecentCount` replaces non-positive or invalid counts with `DEFAULT_LIMIT` and caps valid counts at `MAX_LIMIT`.
+- `I2`: `/learn recent [N]` and `/pitfall recent [N]` render local cards without a model turn. `--recent` is accepted as an alias; free-text findings still take the workflow path.
 
 
 ## 3. Knowledge base, append-only guard & telemetry
@@ -368,8 +308,8 @@ Kinds: **explicit** = a named state field or enum drives behavior; **implicit** 
 | `CACHED` | `clearKnowledgeRootCache()` | None | `UNCACHED` | Clears all entries from `knowledgeRootCache` | `knowledge.ts:220-222` |
 
 
-### Audit Report Lifecycle (`commands/audit/`, `policy.ts`) — explicit
-**Where:** `commands/audit/AUDIT-FORMAT.md`, `commands/audit/command.md`, `src/knowledge/policy.ts:277-405`; scope = on-disk + policy guard
+### Audit Report Lifecycle (audit playbook, `policy.ts`) — explicit
+**Where:** `skills/review/references/AUDIT-FORMAT.md`, `skills/review/playbooks/audit.md`, `src/knowledge/policy.ts:277-405`; scope = on-disk + policy guard
 **States:**
 | State | Encoding | Meaning |
 |---|---|---|
@@ -387,9 +327,9 @@ Kinds: **explicit** = a named state field or enum drives behavior; **implicit** 
 **Transitions:**
 | From | Trigger | Guard | To | Effect | Code |
 |---|---|---|---|---|---|
-| Absent | Write Initial Report | Initial `write` tool call | `ACTIVE` | Writes report with `version: "v0.1.0"` | `commands/audit/command.md:58-62` |
+| Absent | Write Initial Report | Initial `write` tool call | `ACTIVE` | Writes report with `version: "v0.1.0"` | audit playbook |
 | `ACTIVE` | Controlled Revision | `isControlledAuditUpdate` passes | `ACTIVE` | Updates report with strictly bumped version and revision history | `policy.ts:298-404` |
-| `ACTIVE` | Snapshot Archive | Read active, write `archive/vX.Y.Z.md` | `SNAPSHOT` | Creates immutable snapshot in `archive/` | `commands/audit/command.md:31-32` |
+| `ACTIVE` | Snapshot Archive | Read active, write `archive/vX.Y.Z.md` | `SNAPSHOT` | Creates immutable snapshot in `archive/` | audit playbook |
 | `ACTIVE` | Supersede / Archive | Version bump + status update | `SUPERSEDED` \| `ARCHIVED` | Frontmatter `status` updated | `policy.ts:336-342` |
 
 
@@ -414,6 +354,8 @@ The markdown files are the source of truth. Path resolution and ownership are un
 | `FALLBACK_MEMORY` | persistent cache unwritable, locked/busy (busy_timeout 100ms exceeded), or SQLite corrupt | builds ephemeral in-memory SQLite FTS5 index over Markdown corpus; same BM25/path ranking, never empty hit fallback; unexpected errors and source read errors propagate |
 
 Each session's rebuild runs `idle → stamped → scanned → idle`: stamp `wm`, then list and read the files (computing SHA-256 content fingerprints), then commit. The spec calls this `pc`. Sessions may stall or die at any step; nothing is left half-written because the commit is one transaction.
+
+`knowledge_read` performs a foreground search. Optional `<relevant-knowledge>` enrichment uses the same search in a one-shot worker, so corpus listing, freshness verification, SQLite locks, and rebuilding stay off the UI thread. A missing KB or corpus with no eligible entries does not create an index. The hook skips enrichment if the worker has not returned within 500 ms and requests termination; this does not substitute stale results. An interrupted worker cannot leave a partial SQLite commit.
 
 **Invariants:**
 - I1 `StalenessDetected`: whenever the index content differs from the files, the reader's check says stale. False positives cost one rebuild; a miss is a bug.
@@ -649,190 +591,7 @@ The node state is derived from disk on every call; nothing mutates a node after 
 | `PINNED` | `/research archive <slug>` | Archive successful | `CLEARED` | Clears status key | `src/index.ts:551` |
 | `PINNED` | `/research remove <slug>` | Remove successful | `CLEARED` | Clears status key | `src/index.ts:582` |
 
-## 5. Council
-
-### Council Deliberation Lifecycle — implicit
-**Where:** `src/council/council.ts:1295-1478`, `commands/council.md:96-187`; scope = per-binding closure (main session & subagents)
-**States:**
-| State | Encoding | Meaning |
-|---|---|---|
-| `IDLE` | No active council invocation | System ready for `/council` command |
-| `INTERACTIVE_SELECT` | `!rawArgs.trim() && ctx.hasUI && ctx.ui.select` | Dialog open for triad/action selection |
-| `SUBCOMMAND_EXEC` | `parseCouncilSubcommand(rawArgs) !== null` | Executing `list`, `init`, `edit`/`config`, or `recent`/`history` subcommand |
-| `DELIBERATING` | `ctx.ui.setStatus("council", ...)` active | Deliberation active; persists until next settled `agent_end` |
-| `STAGE_1_FANOUT` | `task` tool dispatched with $N$ personas | Parallel execution of independent persona drafts |
-| `STAGE_2_CRITIQUE` | Anonymized cross-critique subagents active | Chatham-House blind review (`deep`/`debate` mode) |
-| `STAGE_3_SYNTHESIS` | Star Chamber partitioning active | Chairman grouping invariants into Consensus/Majority/Insights/Divergence |
-| `STAGE_4_PERSIST` | `saveCouncilRecord` running | Writing Ed25519-signed markdown decision record to `.omp/scratch/debates/` |
-| `CONCLUDED` | Verdict card emitted to chat; status cleared on `agent_end` | Deliberation finished; single turn concluded |
-
-**Invariants:**
-- I1: Status bar displays active deliberation text throughout deliberation and is cleared on the binding's next settled `agent_end` (`src/council/council.ts:1394-1404`).
-- I2: Deliberation spawns all $N$ active personas in parallel matching config ($N \ge 1$) (`commands/council.md:103, 119-129`).
-- I3: Single-turn deliberation: deliberation concludes after emitting the verdict card; subsequent turns are not council deliberations (`commands/council.md:176-177`, `src/council/council.ts:1379`).
-- I4: ADR-0008 invariant: No sub-mode routing stamps (e.g. `QUICK`, `RAW`) in status bar or visible receipt card (`src/council/council.ts:1394-1398`).
-- I5: ADR-0008 invariant: Zero command echoing into user prompt buffer via `pi.sendUserMessage` (`src/council/council.ts:1414-1422`).
-- I6: Subcommands (`list`, `init`, `edit`, `recent`, `history`) execute locally without triggering agent turns (`src/council/council.ts:1303-1321`).
-
-**Transitions:**
-| From | Trigger | Guard | To | Effect | Code |
-|---|---|---|---|---|---|
-| `IDLE` | `/council [subcommand]` | `parseCouncilSubcommand(rawArgs) !== null` | `SUBCOMMAND_EXEC` | Dispatches to `list`, `init`, `edit`, or `runCouncilRecentCommand` | `council.ts:1303-1321` |
-| `IDLE` | `/council` (bare) | `!rawArgs.trim() && ctx.hasUI && ctx.ui.select` | `INTERACTIVE_SELECT` | Opens `ctx.ui.select` dialog | `council.ts:1283` |
-| `INTERACTIVE_SELECT` | Selection made | Option chosen | `IDLE` / `SUBCOMMAND_EXEC` | Re-invokes `runCouncilCommand` with selected triad & prompt | `council.ts:1337` |
-| `IDLE` | `/council <topic>` | `rawArgs.trim().length > 0` | `DELIBERATING` | Sets status widget, registers `agent_end` clear handler, notifies user, queues receipt | `council.ts:1394-1404` |
-| `DELIBERATING` | Stage 1 dispatch | Model calls `task()` | `STAGE_1_FANOUT` | Dispatches $N$ parallel subagent tasks | `commands/council.md:122` |
-| `STAGE_1_FANOUT` | Personas settle | Mode is `quick` or `raw` | `STAGE_3_SYNTHESIS` | Collects opinions, skips cross-critique | `commands/council.md:31` |
-| `STAGE_1_FANOUT` | Personas settle | Mode is `deep` / `debate` | `STAGE_2_CRITIQUE` | Anonymizes drafts, dispatches cross-critique agents | `commands/council.md:140` |
-| `STAGE_2_CRITIQUE` | Critiques settle | All critiques returned | `STAGE_3_SYNTHESIS` | Merges critiques with original drafts | `commands/council.md:156` |
-| `STAGE_3_SYNTHESIS` | Verdict partitioned | `save === true` | `STAGE_4_PERSIST` | Saves Ed25519-signed record with collision avoidance | `commands/council.md:179`, `council.ts:846` |
-| `STAGE_3_SYNTHESIS` | Verdict partitioned | `save === false` | `CONCLUDED` | Emits verdict card over `council-verdict` customType | `commands/council.md:169` |
-| `STAGE_4_PERSIST` | Record written | File write finishes | `CONCLUDED` | Populates `savedPath` on verdict card | `commands/council.md:186` |
-| `DELIBERATING` | `agent_end` event | Binding settlement | `CONCLUDED` | Calls `ctx.ui.setStatus(COUNCIL_STATUS_KEY, undefined)` | `council.ts:1400-1404` |
-
-
-### Council Configuration & YAML Parser — explicit
-**Where:** `src/council/council.ts:377-533`; scope = per-call parser reading on-disk `.omp/council.yaml`
-**States:**
-| State | Encoding | Meaning |
-|---|---|---|
-| `ROOT` | `currentCouncil === ""` | Parsing top-level configuration keys (`default:`, `mode:`, `timeout:`, `councils:`) |
-| `IN_COUNCIL` | `currentCouncil !== "" && currentPersona === null` | Council block active; expecting persona list items |
-| `IN_PERSONA` | `currentPersona !== null && inToolsList === false` | Parsing persona attributes (`name`, `id`, `role`, `prompt`, `color`) |
-| `IN_TOOLS` | `currentPersona !== null && inToolsList === true` | Parsing list items under `tools:` |
-| `COMMITTED` | `pushPersona` executed | Persona added to `councils[currentCouncil]` with auto-derived `id` fallback |
-
-**Invariants:**
-- I1: `config.councils` always contains all 4 built-ins (`default-triad`, `ml-research`, `embedded`, `electrical-ee`) (`src/council/council.ts:379, 583-591`).
-- I2: `config.defaultCouncil` must exist in `config.councils`; unknown default falls back to `"default-triad"` (`src/council/council.ts:520-522`).
-- I3: Personas parse reliably regardless of field ordering (e.g. `name:` preceding `id:`) (`src/council/council.ts:451-490`).
-- I4: Only list items under `tools:` are appended to `persona.tools`; non-tool lists (e.g. `guidelines:`) do not leak (`src/council/council.ts:505-512`).
-- I5: Councils indented at any consistent level (0, 2, or 4 spaces) are parsed without silent drop (`src/council/council.ts:430-448`).
-
-**Transitions:**
-| From | Trigger | Guard | To | Effect | Code |
-|---|---|---|---|---|---|
-| `ROOT` | `default: <name>` | Match regex | `ROOT` | `explicitDefaultCouncil = resolveCouncilPreset(rawVal)` | `council.ts:398-402` |
-| `ROOT` | `mode: <mode>` | Match regex | `ROOT` | Sets `explicitDefaultMode` | `council.ts:405-413` |
-| `ROOT` | `councils:` | Match regex | `ROOT` | Header skipped | `council.ts:422-424` |
-| `ROOT` / `IN_COUNCIL` / `IN_PERSONA` / `IN_TOOLS` | `[indent]<name>:` | `councilMatch && !trimmed.startsWith("-") && indent <= councilIndent` | `IN_COUNCIL` | Commits pending persona; resets `councils[name] = []`; updates `councilIndent` | `council.ts:430-448` |
-| `IN_COUNCIL` / `IN_PERSONA` / `IN_TOOLS` | `[indent]- <key>: <val>` | `key in personaKeys` | `IN_PERSONA` | Commits pending persona; allocates new `currentPersona`; assigns key/val; resets `inToolsList = false` | `council.ts:451-490` |
-| `IN_PERSONA` | `<key>: <val>` | Attribute match | `IN_PERSONA` | Populates attribute on `currentPersona` | `council.ts:492-504` |
-| `IN_PERSONA` | `tools:` | Match regex | `IN_TOOLS` | Sets `inToolsList = true` | `council.ts:505-507` |
-| `IN_TOOLS` | ` - <tool>` | `inToolsList && !keyColon` | `IN_TOOLS` | Appends tool to `currentPersona.tools` | `council.ts:507-509` |
-| `IN_TOOLS` | `<otherKey>:` | Key-value line | `IN_PERSONA` | Sets `inToolsList = false` | `council.ts:510-512` |
-| Any | End of input | `currentPersona && (id \|\| name)` | `COMMITTED` | Commits final persona to `councils[currentCouncil]` | `council.ts:516-518` |
-
-
-### CLI Argument & Subcommand Parser — implicit
-**Where:** `src/council/council.ts:1181-1278`, `src/council/council-history.ts:78-96`; scope = per-call argument tokenizer
-**States:**
-| State | Encoding | Meaning |
-|---|---|---|
-| `HEAD_CHECK` | Inspecting `tokens[0]` | Detecting subcommand (`list`, `init`, `edit`/`config`, `recent`/`history`) |
-| `LEADING_KEYWORDS` | `inLeadingKeywords === true` | Consuming leading bare keywords, flags, and council presets |
-| `TOPIC_PROSE` | `inLeadingKeywords === false` | Preserving topic prose tokens verbatim; `--flags` still parsed |
-| `RESOLVED` | `ParsedCouncilArgs` returned | Structured arguments ready for deliberation or subcommand dispatch |
-
-**Invariants:**
-- I1: Subcommands (`list`, `init`, `edit`, `config`, `recent`, `history`) short-circuit deliberation before triggering agent turns (`src/council/council.ts:1260-1277, 1303-1321`).
-- I2: Bare keywords are recognized only as a leading run; once non-keyword prose begins, natural language words (`save`, `deep`, etc.) are preserved verbatim (`src/council/council.ts:1193-1249`).
-- I3: Explicit `--flags` (`--save`, `--deep`, `--ml`, etc.) are accepted anywhere in the argument string (`src/council/council.ts:1196-1211`).
-
-**Transitions:**
-| From | Trigger | Guard | To | Effect | Code |
-|---|---|---|---|---|---|
-| `HEAD_CHECK` | `tokens[0]` matches subcommand | `sub in ["list", "init", "edit", "config", "recent", "history"]` | `SUBCOMMAND_EXEC` | Returns `{ sub, rest }` | `council.ts:1258-1278` |
-| `HEAD_CHECK` | Non-subcommand head | No subcommand match | `LEADING_KEYWORDS` | Begins token scan with `inLeadingKeywords = true` | `council.ts:1192` |
-| `LEADING_KEYWORDS` | `--flag` | Starts with `--` | `LEADING_KEYWORDS` | Sets matching boolean/preset/mode flag | `council.ts:1196-1211` |
-| `LEADING_KEYWORDS` | Bare keyword | Token in modes/flags/presets/known councils | `LEADING_KEYWORDS` | Sets matching mode/preset/flag | `council.ts:1212-1244` |
-| `LEADING_KEYWORDS` | Non-keyword token | Neither `--flag` nor bare keyword | `TOPIC_PROSE` | `inLeadingKeywords = false`; `topicParts.push(tok)` | `council.ts:1245-1248` |
-| `TOPIC_PROSE` | `--flag` | Starts with `--` | `TOPIC_PROSE` | Sets matching flag; not added to `topicParts` | `council.ts:1196-1211` |
-| `TOPIC_PROSE` | Any non-`--` token | Regular word or bare keyword string | `TOPIC_PROSE` | `topicParts.push(tok)` (preserved verbatim) | `council.ts:1249` |
-| `TOPIC_PROSE` / `LEADING_KEYWORDS` | End of tokens | `i === tokens.length` | `RESOLVED` | Returns `ParsedCouncilArgs` | `council.ts:1251` |
-
-
-### Interactive Verdict Overlay Reducer — explicit
-**Where:** `src/council/council-overlay.ts` (`CouncilOverlay`); scope = per-modal instance state
-**States:** tabs are derived from the verdict: `tabs = ["verdict", "persona-0", …, "persona-(N-1)"]` for a verdict with N opinions.
-| State | Encoding | Meaning |
-|---|---|---|
-| `TAB_VERDICT` | `state.activeTab === "verdict"` | Star Chamber consensus / majority / divergence summary |
-| `TAB_PERSONA_i` | `state.activeTab === "persona-i"`, `0 ≤ i < N` | Persona *i*'s stance, recommendation, invariants, caveats; bar label `Persona A…`, body header = persona name |
-| `DISMISSED` | `done === true` via `q`/`Esc`/Ctrl+C | `onDone({ action: "dismiss" })` emitted |
-| `SETTLED` | `done === true` via `s`/`Enter` | Structured action emitted (not dispatched — see §5 CLI parser); further input ignored |
-
-**Invariants:**
-- I1: `onDone` is invoked at most once per overlay; input after `done` returns `undefined`.
-- I2: `activeTab ∈ tabs` at all times — including after `setVerdict` with fewer opinions (falls back to `verdict`).
-- I3: Every persona of the verdict is reachable (digits `1..min(9, tabs)`, Tab/Shift+Tab wrap over all tabs) and no tab exists without an opinion (no phantom `Persona C` for a duo).
-- I4: Each tab's scroll offset is within `[0, maxScrollForTab(tab)]`; `setVerdict` rebuilds the offset map for the new tabs and clamps (X-COUNCIL-16).
-- I5: The tab bar fits the overlay width (labels depend only on persona count; line truncated to the inner width).
-
-**Transitions:**
-| From | Trigger | Guard | To | Effect |
-|---|---|---|---|---|
-| any tab | digit `k` | `!done && k ≤ min(9, tabs.length)` | `tabs[k-1]` | `activeTab = tabs[k-1]` |
-| any tab | digit `k` | `k > tabs.length` | same | ignored |
-| any tab | `Tab` / `Shift+Tab` | `!done` | next / previous tab (wraps over `tabs`) | rotates `activeTab` |
-| any tab | `j`/Down, `k`/Up | `!done` | same | scroll offset ± 1, clamped |
-| any tab | `q` / `Esc` / Ctrl+C | `!done` | `DISMISSED` | `done = true`; `onDone({ action: "dismiss" })` |
-| any tab | `s` | `!done` | `SETTLED` | `done = true`; `onDone({ action: "save", topic })` |
-| any tab | `Enter` | `!done` | `SETTLED` | `done = true`; `onDone({ action: "implement", topic, invariants })` |
-| any | any input | `done` | same | no-op |
-| any tab | `setVerdict(v)` | — | same tab if `∈ tabs(v)`, else `TAB_VERDICT` | rebuilds `tabs` and clamped offsets |
-
-### Star Chamber Semantic Consensus Partitioner — implicit
-**Where:** `src/council/council.ts:681-772`; scope = per-call analytical helper (test-only helper at runtime; LLM acts as chairman in workflow stage 3)
-**States:**
-| State | Encoding | Meaning |
-|---|---|---|
-| `EMPTY` | `opinions.length === 0` | No opinions provided; returns fallback summary |
-| `COLLECTING` | Scanning opinions | Deduplicating invariants per persona and incrementing distinct persona support |
-| `BUCKETING` | Invariant counts evaluated | Categorizing into Consensus (unanimous) vs Majority ($\ge 60\%$) |
-| `DIVERGENCE_CHECK` | Comparing stances | Identifying unique stances across personas |
-| `PARTITIONED` | `PartitionResult` returned | Buckets assembled into structured result |
-
-**Invariants:**
-- I1: Consensus invariants require unanimous confirmation across distinct personas; single-persona repetition does not increment support count (`src/council/council.ts:696-708`).
-- I2: Majority recommendations require support from $\ge 60\%$ of personas without unanimous consensus (`src/council/council.ts:720`).
-- I3: Divergences reflect unique stance differences across personas (`src/council/council.ts:748-759`).
-
-**Transitions:**
-| From | Trigger | Guard | To | Effect | Code |
-|---|---|---|---|---|---|
-| `EMPTY` | `opinions.length > 0` | Valid array | `COLLECTING` | Maps key invariants with per-persona deduplication | `council.ts:696-708` |
-| `COLLECTING` | Invariants gathered | All opinions scanned | `BUCKETING` | Partitions into consensus & majority | `council.ts:709-723` |
-| `BUCKETING` | Buckets populated | Empty fallback check | `DIVERGENCE_CHECK` | Adds recommendations fallback if empty | `council.ts:725-732` |
-| `DIVERGENCE_CHECK` | Stance scan | `uniqueStances.length > 1` | `PARTITIONED` | Records divergence issue & persona positions | `council.ts:748-759` |
-
-
-### Decision Record Persistence & Frontmatter Parser — implicit
-**Where:** `src/council/council.ts:846-934`, `src/council/council-history.ts:134-209`; scope = on-disk `.omp/scratch/debates/` markdown records
-**States:**
-| State | Encoding | Meaning |
-|---|---|---|
-| `UNPARSED` | Content read from disk | Raw debate markdown string |
-| `IN_FRONTMATTER` | Leading `---` block matched | Iterating scalar key-value rows |
-| `IN_LIST` | `currentList === "consensus_invariants"` | Parsing indented bullet items |
-| `PARSED` | Trailing `---` reached | Valid `DebateFrontmatter` returned |
-
-**Invariants:**
-- I1: `saveCouncilRecord` prevents filename collisions on same-day deliberations with identical topics by appending numeric suffixes (`_2.md`, `_3.md`) (`src/council/council.ts:861-868`).
-- I2: `parseDebateFrontmatter` tolerates CRLF (`\r\n`) and LF (`\n`) line endings (`src/council/council-history.ts:146, 149`).
-- I3: `saveCouncilRecord` persists `public_key_ed25519` with newline escaping, enabling mathematical verification via `verifyCouncilSignature` (`src/council/council.ts:879`, `src/council/council-history.ts:184`).
-- I4: History card rendering calculates topic budgets with the exact date prefix width (` [YYYY-MM-DD] ` = 14 cols), preserving `🔏 signed` / `unsigned` metadata badges without truncation (`src/council/council-history.ts:286-290`).
-
-**Transitions:**
-| From | Trigger | Guard | To | Effect | Code |
-|---|---|---|---|---|---|
-| `UNPARSED` | `content.match(/^---\r?\n([\s\S]*?)\r?\n---/)` | Match success | `IN_FRONTMATTER` | Extracts frontmatter block | `council-history.ts:146` |
-| `IN_FRONTMATTER` | Scalar row `key: value` | Matches regex | `IN_FRONTMATTER` | Assigns unquoted value to `result[key]` | `council-history.ts:155-185` |
-| `IN_FRONTMATTER` | `consensus_invariants:` (empty) | Match regex | `IN_LIST` | `currentList = "consensus_invariants"` | `council-history.ts:186-189` |
-| `IN_LIST` | `  - "..."` bullet | `currentList !== null` | `IN_LIST` | Appends unquoted item to list | `council-history.ts:194-199` |
-| `IN_LIST` | Scalar key or blank | Non-bullet row | `IN_FRONTMATTER` | Resets `currentList = null` | `council-history.ts:159` |
-
-## 6. Session features: bootstrap, system prompt, hindsight, clarify, tilt, timeline
+## 5. Session features: bootstrap, system prompt, hindsight, clarify, tilt, timeline
 
 ### Bootstrap Injection Machine — implicit
 **Where:** `src/core/bootstrap.ts:22`; scope = per-request provider context (`context` event, R6)
@@ -878,8 +637,8 @@ The node state is derived from disk on every call; nothing mutates a node after 
 **Transitions:**
 | From | Trigger | Guard | To | Effect | Code |
 |---|---|---|---|---|---|
-| `DISABLED` | `/hindsight on` | - | `ARMED` | `enabled = true` | `hindsight.ts:144` |
-| `ARMED` | `/hindsight off` | - | `DISABLED` | `enabled = false` | `hindsight.ts:144` |
+| `DISABLED` | `/fieldkit hindsight on` | - | `ARMED` | `enabled = true` | `hindsight.ts:144` |
+| `ARMED` | `/fieldkit hindsight off` | - | `DISABLED` | `enabled = false` | `hindsight.ts:144` |
 | `ARMED` | `session_stop` | `!stop_hook_active && didTurnDoRealWork() && !nudged` | `NUDGED_IN_YIELD` | Records turn identity; returns `{ continue: true, additionalContext: buildNudge() }` | `hindsight.ts:210-226` |
 | `ARMED` | `session_stop` | `!didTurnDoRealWork()` | `ARMED` | Settle without nudge | `hindsight.ts:215` |
 | `NUDGED_IN_YIELD` | User submits new prompt | New user prompt identity | `ARMED` | Implicit via new user prompt identity | `hindsight.ts:224` |
@@ -899,20 +658,20 @@ The node state is derived from disk on every call; nothing mutates a node after 
 - `I2`: Subagent immunity: Concurrent subagent `agent_end` events cannot clear or corrupt parent prompt bypass state (`clarify.ts:171`).
 - `I3`: Abort resilience: An aborted tilde command (which never enters `before_agent_start`) cannot leave a generic flag that disables clarification on a later normal prompt (`clarify.ts:171`).
 - `I4`: `pendingBypasses` holds at most 16 entries and never slash-command text; an aborted `~prompt` can at most exempt a later prompt with identical text (`clarify.ts:65-68,159-168`).
-- `I5`: `/clarify` is registered once, from `COMMANDS` in `src/index.ts`.
+- `I5`: `/fieldkit clarify` is dispatched by the `FIELDKIT_SUBCOMMANDS` router in `src/index.ts`.
 
 **Transitions:**
 | From | Trigger | Guard | To | Effect | Code |
 |---|---|---|---|---|---|
-| `DISABLED` | `/clarify on` | - | `ENABLED_ACTIVE` | `enabled = true` | `clarify.ts:102` |
-| `ENABLED_ACTIVE` | `/clarify off` | - | `DISABLED` | `enabled = false` | `clarify.ts:104` |
+| `DISABLED` | `/fieldkit clarify on` | - | `ENABLED_ACTIVE` | `enabled = true` | `toggleClarifyState` |
+| `ENABLED_ACTIVE` | `/fieldkit clarify off` | - | `DISABLED` | `enabled = false` | `toggleClarifyState` |
 | `ENABLED_ACTIVE` | `input` | `shouldBypassClarify(text)` | `BYPASS_QUEUED` | Strips `~`, adds stripped text to `pendingBypasses` | `clarify.ts:149-156` |
 | `BYPASS_QUEUED` | `before_agent_start` | `pendingBypasses.has(promptText)` | `ENABLED_ACTIVE` | Consumes bypass from set; skips injecting `CLARIFY_PROMPT` | `clarify.ts:171-183` |
 | `ENABLED_ACTIVE` | `before_agent_start` | `!pendingBypasses.has(promptText)` | `ENABLED_ACTIVE` | Appends the `## Prompt Clarification Active` tail block | `clarify.ts:175-182` |
 
 
 ### System Prompt Contributor Chain (`before_agent_start`) — implicit
-**Where:** runtime `extensions/runner.ts` `emitBeforeAgentStart`; contributors `src/features/clarify.ts:169-214`, `src/knowledge/kb-index-injector.ts:93-103`; scope = per-turn, runtime-owned
+**Where:** runtime `extensions/runner.ts` `emitBeforeAgentStart`; contributors in `src/features/clarify.ts` and `src/knowledge/kb-index-injector.ts`; scope = per-turn, runtime-owned
 **States:**
 | State | Encoding | Meaning |
 |---|---|---|
@@ -923,11 +682,12 @@ The node state is derived from disk on every call; nothing mutates a node after 
 - I1: Every contributor reads `event.systemPrompt` as `string[]` (`asBeforeAgentStartEvent`) and returns `{ systemPrompt: string[] }`; the runtime chains results handler to handler and wraps a returned string as `[string]`.
 - I2: Blocks `0..k` of `BASE` are byte-identical in `EXTENDED` (prefix stability, AGENTS.md §8).
 - I3: Each appended block appears at most once per turn (marker checks on all blocks).
+- I4: Relevant-knowledge search never runs synchronous corpus or SQLite operations on the UI thread; if the search exceeds its wait budget, the clarification guidelines still apply and no relevance block is appended.
 
 **Transitions:**
 | From | Trigger | Guard | To | Effect | Code |
 |---|---|---|---|---|---|
-| `BASE` | clarify handler | clarify on and prompt not `~`-bypassed, or prompt matches KB terms | `EXTENDED` | appends `## Prompt Clarification Active` and/or `<relevant-knowledge>` blocks | `clarify.ts:174-213` |
+| `BASE` | clarify handler | clarify on and prompt not `~`-bypassed, or off-thread KB search returns matches before the deadline | `EXTENDED` | appends `## Prompt Clarification Active` and/or `<relevant-knowledge>` blocks | `installClarify` |
 | `BASE`/`EXTENDED` | KB injector | store non-empty, no marker | `EXTENDED` | appends `## Active knowledge base` block | `kb-index-injector.ts:93-103` |
 
 ### Tilt DEFCON Swear Jar Machine — implicit & persisted
@@ -952,8 +712,8 @@ The node state is derived from disk on every call; nothing mutates a node after 
 | From | Trigger | Guard | To | Effect | Code |
 |---|---|---|---|---|---|
 | `DEFCON N` | `input` | `scanPromptTilt(text).points > 0` | `DEFCON M` | Increments session strikes in memory, project/global strikes on disk; recalculates DEFCON | `tilt.ts:501-548` |
-| `DEFCON N` | `/tilt reset` | - | `DEFCON 5` | Clears active session strikes; sets `session_strikes = 0, defcon = 5` | `tilt.ts:790-798` |
-| `DEFCON N` | `/tilt clear-all` | - | `DEFCON 5` | Clears active session strikes; zeroes project strikes, swear jar, and breakdown | `tilt.ts:800-811` |
+| `DEFCON N` | `/fieldkit tilt reset` | - | `DEFCON 5` | Clears active session strikes; sets `session_strikes = 0, defcon = 5` | `tilt.ts:790-798` |
+| `DEFCON N` | `/fieldkit tilt clear-all` | - | `DEFCON 5` | Clears active session strikes; zeroes project strikes, swear jar, and breakdown | `tilt.ts:800-811` |
 | any | `session_shutdown` | `sessionIdOf(ctx)` defined | *(entry removed)* | Drops the disposed session's in-memory strike count (`sessionStrikesBySession`) | `installTilt` |
 
 
@@ -963,11 +723,11 @@ The node state is derived from disk on every call; nothing mutates a node after 
 **Invariants:**
 - `I1`: Unified stream accuracy: Git commit subjects containing pipe (`|`) characters preserve their full subject line (`timeline.ts:62`).
 
-## 7. Invalid states and transitions (defects)
+## 6. Invalid states and transitions (defects)
 
 Every entry was reachable from a real entry point (slash command, runtime event, tool call, or a workflow body the model follows) and confirmed by a repro, a failing regression test, or a captured provider payload from the installed runtime (D53). Issue files: `.omp/scratch/state-machine-audit/issues/`. All are fixed; their regression tests run in `npm test`.
 
-### 7.1 Priority
+### 6.1 Priority
 
 | Issue | Priority | Defects | Impact |
 |---|---|---|---|
@@ -978,22 +738,18 @@ Every entry was reachable from a real entry point (slash command, runtime event,
 | 04 — Research DAG: node completion only from the node's own valid result | P1 | D12, D13, D14 | silent wrong progress |
 | 05 — Outline parser: nested lists never swallow sibling items | P1 | D15, D16 | silent data loss |
 | 06 — Hindsight: nudge once per user prompt in every session | P1 | D17, D18 | feature inert |
-| 07 — Council: subcommands and keywords route only where intended | P1 | D19, D20, D21, D22 | wrong transition, token burn |
 | 08 — Reference corpus: a failed clone leaves nothing behind | P1 | D23 | stuck after retry |
-| 17 — herdr agent settlement: `prompt` returns only after the agent settles | P1 | D51, D52 | tool reports a false state |
-| 09 — Council config parser: field order and indentation do not drop data | P2 | D24, D25, D26, D27 | silent config loss |
 | 10 — KB telemetry: per-session counts, wired status line, read-only reads | P2 | D28, D29, D30, D31, D32, D33 | wrong prompt/state |
 | 11 — Workspace root resolution: no stale or shadowed roots | P2 | D34, D35, D36 | wrong directory |
 | 12 — Clarify `~` bypass applies to exactly the prompt that carried it | P2 | D37, D38 | wrong system prompt |
-| 13 — Ticket and audit status derivation matches the documented vocabulary | P2 | D39, D40, D41, D42 | wrong guidance |
+| 13 — Ticket and audit status derivation matches the documented vocabulary | P2 | D39, D40, D41 | wrong guidance |
 | 14 — Routine runs: the reported outcome matches the process outcome | P2 | D43, D44 | misleading result |
 | 15 — Tilt: session scope, repo-root storage, no silent history wipe | P2 | D45, D46, D47 | persistent wrong state |
 | 21 — Reference corpus: distinct repos with the same name can coexist | P2 | D56 | stuck state with wrong guidance |
-| 19 — Council overlay: one tab per persona of the verdict | P2 | D54 | part of the verdict unreachable |
-| 20 — `/audit list` lists every audit report | P2 | D55 | wrong output |
+| 20 — `/fieldkit audits` lists every audit report | P2 | D55 | wrong output |
 | 16 — Research overlay: every key leads to a valid state | P3 | D48, D49, D50 | UX |
 
-### 7.2 Defect register
+### 6.2 Defect register
 
 #### D01 — Bare `/research remove` (and `/research delete`) permanently deletes latest research project without argument or confirmation
 - **Issue:** 01 (P0)
@@ -1157,85 +913,13 @@ Every entry was reachable from a real entry point (slash command, runtime event,
 - **Regression test:** `tests/features.test.ts` — "hindsight: session 2 turn 1 was suppressed due to cross-session collision", "hindsight: a new prompt with the same text as the previous one was not nudged"
 - **Status:** fixed
 
-#### D19 — `/council recent [N]` and `history [N]` route to `runCouncilRecentCommand` (zero agent turns)
-- **Issue:** 07 (P1)
-- **Machine / invariant:** CLI Argument & Subcommand Parser (Invariant 1: Subcommands short-circuit deliberation)
-- **Reachable via:** User running `/council recent`, `/council recent 5`, or `/council history 3` in chat.
-- **Evidence (pre-fix):** `src/council/council-history.ts:80` regex `/^(?:--?recent(?:\s+\d+)?)\s*$/` rejected bare `recent`, returning `false`. `src/council/council.ts:1179` had no `recent`/`history` subcommand check, returning `null`. Argument fell through to topic parsing, launching multi-agent deliberation on topic "recent".
-- **Fix:** Added `recent` and `history` to `parseCouncilSubcommand` (`src/council/council.ts:1260-1277`), updated `isRecentArgs` and `parseRecentCount` regex to `/^(?:(?:--?)?(?:recent|history))(?:\s+\d+)?\s*$/i` (`src/council/council-history.ts:81, 91`), dispatched `runCouncilRecentCommand` (`src/council/council.ts:1317-1320`), and added completions to `src/index.ts:1724-1725, 1736`.
-- **Regression test:** `tests/council.test.ts` — "D19: /council recent [N] and history [N] subcommand routing & regex"
-- **Status:** fixed
-
-#### D20 — Bare keywords recognised only as a leading run; topic prose preserved verbatim
-- **Issue:** 07 (P1)
-- **Machine / invariant:** CLI Argument & Subcommand Parser (Invariant 2: Bare keywords recognized only in leading run; topic prose intact)
-- **Reachable via:** Natural questions containing keyword words anywhere, e.g. `/council Should we save the session state?` or `/council How deep should our verification be?`.
-- **Evidence (pre-fix):** `src/council/council.ts:1135-1167` scanned every token unconditionally, consuming `save` as `save: true` and omitting it from the topic (`"Should we the session state?"`), and consuming `deep` as `mode: "deep"`.
-- **Fix:** Added `inLeadingKeywords = true` state in `parseCouncilArgs` (`src/council/council.ts:1192`). Explicit `--flags` are recognized anywhere (`council.ts:1196-1211`); bare keywords are only recognized while `inLeadingKeywords` is true (`council.ts:1212-1244`). The first non-keyword token sets `inLeadingKeywords = false`, and all subsequent non-`--` tokens are preserved verbatim in `topicParts`.
-- **Regression test:** `tests/council.test.ts` — "D20: Bare keywords only as leading run; topic prose intact"
-- **Status:** fixed
-
-#### D21 — Live status-bar indicator stays until binding's next settled `agent_end`
-- **Issue:** 07 (P1)
-- **Machine / invariant:** Council Deliberation Lifecycle (Invariant 1: Status bar displays active deliberation text until deliberation concludes)
-- **Reachable via:** Any `/council <topic>` deliberation invocation.
-- **Evidence (pre-fix):** `src/council/council.ts:1296` set the status bar text, and line 1374 immediately cleared it (`setStatus(COUNCIL_STATUS_KEY, undefined)`) in the same synchronous execution turn before subagents were even dispatched.
-- **Fix:** Removed immediate synchronous clearing at line 1374. Subscribed to `pi.on("agent_end")` with a one-shot guard in `runCouncilCommand` to clear the status bar on turn settlement (`src/council/council.ts:1399-1404`).
-- **Regression test:** `tests/council.test.ts` — "runCouncilCommand: expected exactly 1 setStatus call (start only, not cleared synchronously)"
-- **Status:** fixed
-
-#### D22 — Remove dead overlay `s`/`Enter` claims from `commands/council.md`
-- **Issue:** 07 (P1)
-- **Machine / invariant:** Interactive Verdict Overlay Reducer / Documentation Invariant (AGENTS.md rule 8: never advertise affordances that no handler implements)
-- **Reachable via:** LLM agent reading `commands/council.md:62, 192` and describing `s` and `Enter` shortcuts to the user after v0.76.2 removed them.
-- **Evidence (pre-fix):** `commands/council.md:62` stated `Use j/k to scroll, s to save, Enter to run /implement with the consensus invariants, Esc/q to dismiss.` Line 192 stated `s to save the record; Enter to dispatch /implement...`.
-- **Fix:** Removed `s to save` and `Enter to run /implement` from lines 62 and 192 in `commands/council.md`, leaving `Use j/k to scroll, Esc/q to dismiss.` consistent with v0.76.2 CHANGELOG.
-- **Regression test:** Verified via inspection and test suite execution.
-- **Status:** fixed
-
 #### D23 — References: failed clone leaves unmanaged leftover directory causing deadlock
 - **Issue:** 08 (P1)
 - **Machine / invariant:** `ReferenceCorpus` (Invariants I1, I2, I3)
-- **Reachable via:** `/reference add <invalid-url>` or interrupted clone leaves empty/partial directory without `.git`. Retrying `add` says it exists (use `update`), `update` says not installed (use `add`), and `list` hid it.
+- **Reachable via:** `/fieldkit reference add <invalid-url>` or interrupted clone leaves empty/partial directory without `.git`. Retrying `add` says it exists (use `update`), `update` says not installed (use `add`), and `list` hid it.
 - **Evidence (pre-fix):** `src/features/references.ts:179-191`, `src/core/locators.ts:239`. Partial directory trapped user.
-- **Fix:** `src/features/references.ts:180-202` cleans up partial targets on clone failure; detects unmanaged directories on `add` and advises removal with `/reference remove <name>`; `src/core/locators.ts:248-260` exports `listUnmanagedReferences` so `/reference list` displays unmanaged directories.
+- **Fix:** Clone failure cleans up partial targets; `add` advises `/fieldkit reference remove <name>` for unmanaged directories, and `/fieldkit reference list` displays them.
 - **Regression test:** `tests/tools.test.ts` — "D23: Reference - Failed clone leaves partial target, unmanaged directory handling"
-- **Status:** fixed
-
-#### D24 — Persona field order-independent (`name:` before `id:`)
-- **Issue:** 09 (P2)
-- **Machine / invariant:** Council Configuration & YAML Parser (Invariant 3: Persona fields parsed regardless of field order)
-- **Reachable via:** `.omp/council.yaml` placing `- name:` before `id:` in persona declarations.
-- **Evidence (pre-fix):** `src/council/council.ts:440` required `/^\s*-\s*id:\s*(.+)$/i` to allocate `currentPersona`. If `- name:` came first, the regex failed, `currentPersona` was never allocated, and the persona was silently dropped (`councils["name-first-triad"] === []`).
-- **Fix:** Allocated `currentPersona` on any bullet line matching any persona attribute (`id`, `name`, `role`, `prompt`, `color`, `tools`) (`src/council/council.ts:451-489`), and added fallback slug derivation in `pushPersona` (`src/council/council.ts:542`).
-- **Regression test:** `tests/council.test.ts` — "D24: Persona order-independent (name: before id:)"
-- **Status:** fixed
-
-#### D25 — Councils indented 4 spaces under `councils:` recognized
-- **Issue:** 09 (P2)
-- **Machine / invariant:** Council Configuration & YAML Parser (Invariant 5: Standard YAML indentation recognized)
-- **Reachable via:** `.omp/council.yaml` with 4-space indentation under `councils:`.
-- **Evidence (pre-fix):** `src/council/council.ts:427` regex `/^(?:[ \t]{2})?([a-z0-9_-]+):\s*$/i` strictly required 0 or 2 spaces, ignoring 4-space councils (`councils["four-space-triad"] === undefined`).
-- **Fix:** Updated council detection to match `^([ \t]*)([a-z0-9_-]+):\s*$` tracking `councilIndent` level, supporting consistent indentation at 0, 2, or 4+ spaces while ignoring deeper persona keys (`src/council/council.ts:430-448`).
-- **Regression test:** `tests/council.test.ts` — "D25: Councils indented 4 spaces under councils:"
-- **Status:** fixed
-
-#### D26 — Only `tools:` list items become tools (no guideline leak)
-- **Issue:** 09 (P2)
-- **Machine / invariant:** Council Configuration & YAML Parser (Invariant 4: Only `tools:` items become tools)
-- **Reachable via:** `.omp/council.yaml` persona containing non-tool bullet lists (e.g. `guidelines:`, `rules:`).
-- **Evidence (pre-fix):** `src/council/council.ts:462` matched any line starting with `- ` as a tool, leaking guideline strings (`"never allocate in ISR"`) into `persona.tools` and causing subagent dispatch failure on invalid tool names.
-- **Fix:** Added `inToolsList` state tracking (`src/council/council.ts:390, 468, 505-512`), toggling true only after `tools:` and resetting on any subsequent key, ensuring only tools list items are appended to `persona.tools`.
-- **Regression test:** `tests/council.test.ts` — "D26: Only tools: list items become tools (no guideline leak)"
-- **Status:** fixed
-
-#### D27 — Unknown `default:` falls back to `default-triad`
-- **Issue:** 09 (P2)
-- **Machine / invariant:** Council Configuration & YAML Parser (Invariant 2: `defaultCouncil` must exist in `config.councils`)
-- **Reachable via:** `.omp/council.yaml` setting `default: nonexistent-council`.
-- **Evidence (pre-fix):** `src/council/council.ts:473-475` ternary else branch evaluated `: explicitDefaultCouncil || "default-triad"`, which returned the non-existent council name, violating invariant that `defaultCouncil in councils`.
-- **Fix:** Changed ternary else branch to `: "default-triad"` (`src/council/council.ts:520-522`).
-- **Regression test:** `tests/council.test.ts` — "D27: Unknown default: falls back to default-triad"
 - **Status:** fixed
 
 #### D28 — Subagent session_start wipes parent session counters and detail ring
@@ -1323,7 +1007,7 @@ Every entry was reachable from a real entry point (slash command, runtime event,
 #### D37 — SF-3: Clarify bypassNextTurn stuck on aborted prompt / slash command
 - **Issue:** 12 (P2)
 - **Machine / invariant:** Clarify Prompt Interception Machine / `I1`, `I3`
-- **Reachable via:** User enters `~/timeline` or aborts a `~` prompt; `agent_end` never fires, leaving `bypassNextTurn = true` indefinitely.
+- **Reachable via:** User enters `~/fieldkit timeline` or aborts a `~` prompt; `agent_end` never fires, leaving `bypassNextTurn = true` indefinitely.
 - **Evidence (pre-fix):** Subsequent normal prompts had clarification permanently disabled.
 - **Fix:** Switched from boolean flag to `pendingBypasses` Set keyed by stripped prompt text and consumed in `before_agent_start`.
 - **Residual (accepted):** an aborted `~text` leaves `text` pending, so a later prompt with the identical text skips clarification once; the set is capped at 16 and ignores slash commands.
@@ -1364,15 +1048,6 @@ Every entry was reachable from a real entry point (slash command, runtime event,
 - **Evidence (pre-fix):** `src/index.ts:161-162` used greedy capture `[^"'\r\n]+`.
 - **Fix:** `src/index.ts:162` strips `/#.*$/` and trims.
 - **Regression test:** `tests/tools.test.ts` — "D41: Audit - Strip YAML comments from audit status"
-- **Status:** fixed
-
-#### D42 — Frontier: ticket slug collision across features breaks DAG dependency resolution
-- **Issue:** 13 (P2)
-- **Machine / invariant:** `FrontierTicketWalker` (Invariant I1)
-- **Reachable via:** Feature A has resolved `001.md`; Feature B has open `001.md` and `002.md` (`Blocked by: 001`). `findFrontierTicket` considered `002.md` unblocked because `001` was resolved in Feature A.
-- **Evidence (pre-fix):** `src/core/locators.ts:457` collected all resolved slugs into a single flat `Set<string>`.
-- **Fix:** `src/core/locators.ts:474-489` scopes resolved ticket sets by `t.feature`.
-- **Regression test:** `tests/tools.test.ts` — "D42: Frontier - Blockers resolve within same feature"
 - **Status:** fixed
 
 #### D43 — Routines: execution error message suppressed in tool content when stdout is non-empty
@@ -1448,24 +1123,6 @@ Every entry was reachable from a real entry point (slash command, runtime event,
 - **Regression test:** `tests/research.test.ts` — "D50: q and Ctrl+C dismiss overlay while project picker is open"
 - **Status:** fixed
 
-#### D51 — herdr: prompt waits only for blocked; normal completion causes full timeout
-- **Issue:** 17 (P1)
-- **Machine / invariant:** `HerdrAgentSettlement` (Invariant I1)
-- **Reachable via:** `herdr_agent prompt` dispatched `agent send` then waited with `agent wait --status blocked`. Normal completion to `idle` stalled for 60s.
-- **Evidence (pre-fix):** `src/features/herdr-tools.ts:412-421`.
-- **Fix:** `src/features/herdr-tools.ts:423-440` invokes `herdr agent prompt <target> <text> --wait --until idle --until done --until blocked --timeout <ms>`.
-- **Regression test:** `tests/tools.test.ts` — "D51 & D52: herdr agent settlement & CLI argument compliance"
-- **Status:** fixed
-
-#### D52 — herdr: CLI rejects agent send and agent wait --status
-- **Issue:** 17 (P1)
-- **Machine / invariant:** `HerdrAgentSettlement` (Invariants I2, I3, I4)
-- **Reachable via:** herdr 0.8.2 CLI rejects `agent wait --status` (`unknown option: --status`) and has no `agent send` subcommand.
-- **Evidence (pre-fix):** Running `herdr agent wait --status` exits with error; `herdr agent send` does not exist.
-- **Fix:** `src/features/herdr-tools.ts:454` uses `--until`; `src/features/herdr-tools.ts:468` maps `send` action to `["agent", "prompt", target, text]` (0.8.2 submit without `--wait`).
-- **Regression test:** `tests/tools.test.ts` — "D51 & D52: herdr agent settlement & CLI argument compliance"
-- **Status:** fixed
-
 #### D53 — System prompt contributors treat `systemPrompt: string[]` as a string
 - **Issue:** 18 (P0)
 - **Machine / invariant:** System Prompt Contributor Chain — I1, I2; KB Index Injector — I1.
@@ -1475,34 +1132,25 @@ Every entry was reachable from a real entry point (slash command, runtime event,
 - **Regression test:** `tests/knowledge.test.ts` — "D53: base system prompt blocks were rewritten" / "D53: KB index section missing from the system prompt".
 - **Status:** fixed (verified in the real runtime)
 
-#### D54 — Council verdict overlay hardcodes three persona tabs
-- **Issue:** 19 (P2)
-- **Machine / invariant:** Interactive Verdict Overlay Reducer — I2, I3.
-- **Reachable via:** any council in `.omp/council.yaml` with ≠ 3 personas, opened with `/council overlay <topic>`. With 5 personas, digit `5`/`6` and Tab cycling never reach personas 4–5; with 2, the bar shows a phantom `[4] Persona C — no opinion recorded`.
-- **Evidence (pre-fix):** `src/council/council-overlay.ts:39,62-75` — `CouncilOverlayTab` union, `TABS`, `TAB_KEY_INDEX` (`1`–`4`), `TAB_LABELS` fixed at three personas; repro: `key '6' on 5-opinion verdict should select persona-4, got: verdict`.
-- **Fix:** Tabs derived from `verdict.opinions` (`getTabs`), digits `1..min(9, tabs)`, Tab/Shift+Tab wrap over the real tabs, `setVerdict` keeps `activeTab` valid and rebuilds clamped offsets; the tab bar keeps `Persona A…` labels and is truncated to the overlay width. `commands/council.md` and `skills/council/SKILL.md` describe `[2..N+1]` persona tabs and no longer advertise the undispatched `s`/`Enter` actions in the `overlay` keyword line (completes D22).
-- **Regression test:** `tests/council.test.ts` — "COUNCIL-9: key '6' on 5-opinion verdict should select persona-4", "COUNCIL-9: 2-opinion overlay must not render phantom third persona tab", "COUNCIL-9: setVerdict should fall back to verdict when active persona no longer exists".
-- **Status:** fixed
-
-#### D55 — `/audit list` shows only the newest audit
+#### D55 — Audit listing shows only the newest audit
 - **Issue:** 20 (P2)
-- **Machine / invariant:** Audit Report Lifecycle (read side) — `list` enumerates every report; argument completion promises "List all audit reports".
-- **Reachable via:** `/audit list` with more than one report under `.omp/audits/`: the handler shared the `status`/`view` branch, computed `targetSlug = ""`, and `getAuditCardPayload(root, "")` picked one entry by reverse name order.
-- **Evidence (pre-fix):** `src/index.ts:901-905`; repro (3 audits): `D55: /audit list did not show audit "alpha" (shown: legacy)`.
-- **Fix:** `list` has its own branch: one `audit-card` per slug from `listAuditSlugs`, newest report first (mtime), zero-turn; empty → notice naming `/audit <topic>`. Verified in the real runtime (`omp --mode rpc`): 3 cards, `Found 3 audit report(s)`.
-- **Regression test:** `tests/commands.test.ts` — "D55: /audit list did not show audit …", "D55: /audit list queued an agent turn".
+- **Machine / invariant:** AuditCardStatus — listing without a slug enumerates every report.
+- **Reachable via:** The former audit listing with more than one report under `.omp/audits/`: the handler selected one entry by reverse name order.
+- **Evidence (pre-fix):** `src/index.ts:901-905`; with three reports the listing returned only `legacy`.
+- **Fix:** The listing, now `/fieldkit audits`, emits one `audit-card` per slug, newest report first (mtime), with no turn.
+- **Regression test:** `tests/commands.test.ts` — audit listing includes every report and does not queue a turn.
 - **Status:** fixed
 
-#### D56 — `/reference add` of a different repository with the same basename points at the wrong repository
+#### D56 — `/fieldkit reference add` of a different repository with the same basename points at the wrong repository
 - **Issue:** 21 (P2)
 - **Machine / invariant:** Reference Corpus — one directory per repository; every refusal names an action that works.
-- **Reachable via:** `/reference add https://github.com/org1/engine`, then `/reference add https://github.com/org2/engine`: `deriveReferenceName` keeps only the last URL segment, the target exists, and the guidance says `use /reference update engine` — which pulls org1. No command could add org2's repository: a stuck state.
-- **Evidence (pre-fix):** `src/features/references.ts:188` emitted the update hint unconditionally; repro: `Reference — .omp/references/engine already exists — use /reference update engine`.
-- **Fix:** `/reference add <url> [name]` (name validated as one safe path segment by `safeReferenceTarget`). An existing target's `origin` is compared with the requested URL (`normalizeRepoUrl`: trailing `/` and `.git` ignored): same → update hint; different → `already exists (origin: …) — use /reference add <url> <other-name>`; non-git leftover → `/reference remove` hint (D23).
+- **Reachable via:** Adding `https://github.com/org1/engine` and then `https://github.com/org2/engine`: the derived directory name is the same, and the update hint points to the original repository.
+- **Evidence (pre-fix):** `src/features/references.ts:188` emitted the update hint unconditionally.
+- **Fix:** `/fieldkit reference add <url> [name]` accepts a safe custom directory name. If the existing remote matches, it advises `update`; for a different origin, it advises `add <url> <other-name>`; for unmanaged leftovers, it advises `remove` (D23).
 - **Regression test:** `tests/tools.test.ts` — "TOOLSPROTO-12: References - Repo Name Collision & Custom Directory Name Support".
 - **Status:** fixed
 
-### 7.3 Additional findings fixed during the audit
+### 6.3 Additional findings fixed during the audit
 
 Findings from the mapping pass outside D01–D56, re-checked against a real entry point before fixing.
 
@@ -1512,62 +1160,6 @@ Findings from the mapping pass outside D01–D56, re-checked against a real entr
 - **Evidence (pre-fix):** `src/index.ts:604-607` (original line numbers) wrapped `handleInput` without `return act;`, and returned `Container` instead of `renderLines`.
 - **Fix:** Returned `overlay.renderLines(width, height)` in `render` and `return act;` in `handleInput`.
 - **Regression test:** `tests/research.test.ts` — "X-COREDISPATCH-14: Review overlay handleInput wrapper returns action"
-- **Status:** fixed
-
-#### X-COUNCIL-11 — `saveCouncilRecord` date-slug filename collision silently overwrites previous deliberations
-- **Machine / invariant:** Decision Record Persistence (Invariant 1: Avoid same-day collision overwrites)
-- **Reachable via:** Running `/council save` multiple times on the same topic on the same day.
-- **Evidence (pre-fix):** `src/council/council.ts:810-812` wrote directly to `${dateStr}_${slug}.md`, overwriting earlier records and cryptographic signatures.
-- **Fix:** Checked `existsSync(targetPath)` and incremented suffix `_2.md`, `_3.md` before writing (`src/council/council.ts:862-868`).
-- **Regression test:** `tests/council.test.ts` — "X-COUNCIL-11: saveCouncilRecord avoids date-slug collisions"
-- **Status:** fixed
-
-#### X-COUNCIL-12 — `parseDebateFrontmatter` completely fails on CRLF files
-- **Machine / invariant:** Decision Record Persistence (Invariant 2: Frontmatter parser tolerates CRLF line endings)
-- **Reachable via:** Reading debate records on Windows or checkouts with CRLF line endings via `/council recent`.
-- **Evidence (pre-fix):** `src/council/council-history.ts:145` regex `/^---\n([\s\S]*?)\n---/` failed on `\r\n`, returning default empty frontmatter.
-- **Fix:** Changed regex to `/^---\r?\n([\s\S]*?)\r?\n---/` and split lines on `/\r?\n/` (`src/council/council-history.ts:146, 149`).
-- **Regression test:** `tests/council.test.ts` — "X-COUNCIL-12: parseDebateFrontmatter tolerates CRLF line endings"
-- **Status:** fixed
-
-#### X-COUNCIL-13 — History card ANSI row calculation truncates metadata tail (`🔏 signed` / `unsigned`)
-- **Machine / invariant:** Decision Record Persistence (Invariant 4: History card renders metadata badges without truncation)
-- **Reachable via:** Running `/council recent` with debate records containing moderately long topics (~40 chars).
-- **Evidence (pre-fix):** `src/council/council-history.ts:282` undercounted the date prefix width by 6 characters, producing 80-column lines truncated by `boxLine` into `...`.
-- **Fix:** Calculated `topicBudget` using `inner - displayWidth(prefix) - metaWidth` where `prefix = ` [${date}] `` (`src/council/council-history.ts:286-288`).
-- **Regression test:** `tests/council.test.ts` — "X-COUNCIL-13: renderCouncilHistoryCard preserves metadata badges without truncation"
-- **Status:** fixed
-
-#### X-COUNCIL-15 — Persisted debate records do not save `publicKey`, making Ed25519 signatures un-verifiable
-- **Machine / invariant:** Decision Record Persistence (Invariant 3: Saved records contain verifiable signatures with public key)
-- **Reachable via:** Calling `verifyCouncilSignature` against saved debate records.
-- **Evidence (pre-fix):** `src/council/council.ts:821` wrote `signature_ed25519` to frontmatter but omitted `publicKey`, leaving verifiers with no key to verify the signature.
-- **Fix:** Serialized `public_key_ed25519` into frontmatter with newline escaping (`src/council/council.ts:879`), and parsed it in `parseDebateFrontmatter` (`src/council/council-history.ts:47, 184`).
-- **Regression test:** `tests/council.test.ts` — "X-COUNCIL-15: saveCouncilRecord persists public_key_ed25519"
-- **Status:** fixed
-
-#### X-COUNCIL-16 — Overlay `setVerdict` leaves out-of-bounds scroll offsets
-- **Machine / invariant:** Interactive Verdict Overlay Reducer (Invariant 2: Scroll offsets clamped across verdict updates)
-- **Reachable via:** Calling `setVerdict` with a shorter verdict while scrolled down on previous verdict.
-- **Evidence (pre-fix):** `src/council/council-overlay.ts:127` left `state.scrollOffsets` untouched, causing sudden jumps on subsequent scrolling.
-- **Fix:** In `setVerdict`, reset all tab scroll offsets to 0 (`src/council/council-overlay.ts:129-131`).
-- **Regression test:** `tests/council.test.ts` — verified in overlay lifecycle suite.
-- **Status:** fixed
-
-#### X-COUNCIL-7 — Star Chamber partitioner treats duplicate invariants from 1 persona as unanimous consensus
-- **Machine / invariant:** Star Chamber Semantic Consensus Partitioner (Invariant 1: Consensus requires unanimous confirmation across distinct personas)
-- **Reachable via:** Single persona repeating an invariant 3 times across sections or prompt bullets.
-- **Evidence (pre-fix):** `src/council/council.ts:650-659` incremented occurrence count rather than distinct persona count, falsely promoting repeated single-persona invariants to unanimous 3/3 consensus.
-- **Fix:** Deduplicated `op.keyInvariants` per persona using `seenForPersona = new Set<string>()` and tracked support via `personas: Set<string>` (`src/council/council.ts:696-708`).
-- **Regression test:** `tests/council.test.ts` — "X-COUNCIL-7: partitionCouncilOpinions deduplicates invariants per persona"
-- **Status:** fixed
-
-#### X-COUNCIL-8 — Overlay handles input after completion, invoking `onDone` multiple times
-- **Machine / invariant:** Interactive Verdict Overlay Reducer (Invariant 1: `onDone` called at most once; subsequent input ignored)
-- **Reachable via:** Buffered keystrokes arriving during modal dismissal or teardown.
-- **Evidence (pre-fix):** `src/council/council-overlay.ts:334-377` had no completion flag, allowing subsequent keystrokes after dismissal to re-invoke `this.onDone`.
-- **Fix:** Added `private done = false;` guard to `CouncilOverlay`; sets `this.done = true` on first action and immediately returns `undefined` if `this.done` is true (`src/council/council-overlay.ts:108, 338, 340, 367, 373`).
-- **Regression test:** `tests/council.test.ts` — "X-COUNCIL-8: CouncilOverlay ignores input after completion"
 - **Status:** fixed
 
 #### X-KNOWLEDGE-8 — readKnowledge type="index" returns oldest entries from top instead of newest from tail
@@ -1604,7 +1196,7 @@ Findings from the mapping pass outside D01–D56, re-checked against a real entr
 
 #### X-SF-8 — Timeline commit title truncation with pipe character
 - **Machine / invariant:** Timeline History Aggregator / `I1`
-- **Reachable via:** Running `/timeline` in a repository with commit subject containing `|`.
+- **Reachable via:** Running `/fieldkit timeline` in a repository with commit subject containing `|`.
 - **Evidence (pre-fix):** `line.split("|")` took index 3, truncating everything after the first pipe.
 - **Fix:** Joined remaining slices with `parts.slice(3).join("|")`.
 - **Regression test:** `tests/features.test.ts` — "timeline: commit subject truncated at pipe"
@@ -1615,23 +1207,14 @@ Findings from the mapping pass outside D01–D56, re-checked against a real entr
 - **Reachable via:** `installClarify` registering `pi.registerCommand("clarify")` without completions, shadowing `COMMANDS`.
 - **Evidence (pre-fix):** `installClarify` had redundant `registerCommand`.
 - **Fix:** Removed duplicate `registerCommand("clarify")` from `installClarify`.
-- **Regression test:** none — registration wiring; `/clarify` stays in `EXPECTED_COMMANDS` (commands suite).
+- **Regression test:** None; the `/fieldkit` router now owns the clarify command path.
 - **Status:** fixed
 
-#### X-TOOLSPROTO-11 — Herdr: regex compilation failure & empty match in wait_output
-- **Machine / invariant:** `HerdrWaitOutputLoop` (Invariants I1, I2)
-- **Reachable via:** `match: ""` matched immediately on empty terminal; literal strings with brackets were parsed as regex character classes.
-- **Evidence (pre-fix):** `src/features/herdr-tools.ts:281-286, 300`.
-- **Fix:** `src/features/herdr-tools.ts:287-292, 310` requires non-empty match and uses literal substring checking (`lastText.includes(match)`).
-- **Regression test:** `tests/tools.test.ts` — "TOOLSPROTO-11: herdr_pane wait_output pattern matching"
-- **Status:** fixed
-
-#### X-TOOLSPROTO-13 — Recent Command: --recent 0 emits misleading empty card
+#### X-TOOLSPROTO-13 — Recent Command: `recent 0` emits misleading empty card
 - **Machine / invariant:** `RecentCommandBypass` (Invariant I1)
-- **Reachable via:** `/record --recent 0` parsed limit as 0, causing slice of 0 entries and false "no entries" notification.
-- **Evidence (pre-fix):** `src/features/recent-command.ts:40-45`.
-- **Fix:** `src/features/recent-command.ts:44` defaults non-positive count to `DEFAULT_LIMIT`.
-- **Regression test:** `tests/tools.test.ts` — "TOOLSPROTO-13: Recent count - parseRecentCount(\"--recent 0\") defaults to positive limit"
+- **Reachable via:** `/learn recent 0` with a count parser that accepts 0, causing a false "no entries" notification.
+- **Fix:** `parseRecentCount` defaults non-positive counts to `DEFAULT_LIMIT`.
+- **Regression test:** `tests/tools.test.ts` — zero count defaults to a positive limit with either spelling.
 - **Status:** fixed
 
 #### X-TOOLSPROTO-8 — Routines: kebab-case parameter names fail shell variable binding
@@ -1642,9 +1225,9 @@ Findings from the mapping pass outside D01–D56, re-checked against a real entr
 - **Regression test:** `tests/tools.test.ts` — "TOOLSPROTO-8: Routines - Kebab-case parameter env binding"
 - **Status:** fixed
 
-### 7.4 Review of the fix batch
+### 6.4 Review of the fix batch
 
-An independent review of the combined diff raised eight findings. Each was checked against the runtime before acting.
+An independent review of the combined diff raised these findings. Each was checked against the runtime before acting.
 
 | Finding | Disposition | Evidence / change |
 |---|---|---|
@@ -1654,11 +1237,9 @@ An independent review of the combined diff raised eight findings. Each was check
 | Hindsight identity from a 40-char text prefix suppresses a repeated prompt | **Unreachable**; dead branch removed | Runtime `UserMessage.timestamp` is required (`ai/src/types.ts:874`) and was checked before the text fallback; boundary test added |
 | Aborted `~prompt` stays in the process-shared `pendingBypasses` set | **Bounded** (accepted residual, D37) | Capped at 16 entries, slash-command text never stored; the only effect is one skipped clarification on a later prompt with identical text |
 | Successful `write` over an existing record counts as an ingest | **Unreachable** | The policy guard blocks overwrites in `tool_call`; the runtime throws before `execute` (`extensions/wrapper.ts:222-225`), so no successful `tool_result` follows (Ingest machine I6) |
-| New `/council recent` affordance without version bump / changelog | **Fixed** | `package.json` 0.77.0, `CHANGELOG.md` `[0.77.0]` |
 
-### 7.5 Findings not fixed
+### 6.5 Findings not fixed
 
 | Finding | Disposition | Evidence |
 |---|---|---|
 | KB index section duplicated across turns (X-KNOWLEDGE-10) | **Unreachable** | The runtime rebuilds the system prompt every turn before `before_agent_start` (`agent-session.ts:5832`); a turn never carries the previous turn's section |
-| Council overlay `s` / `Enter` actions discarded | **Not a defect** | Removed deliberately in 0.76.2; the stale doc claims were the defect (D22) |

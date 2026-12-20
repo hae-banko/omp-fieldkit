@@ -9,7 +9,7 @@ Inspect the codebase directly to determine how a user interacts with the applica
 - **Surface:** Identify the primary user surface: Web UI, CLI/TUI, HTTP API, or background service. Note any secondary surfaces.
 - **Run:** Locate native startup commands (package scripts, Makefiles, container targets). Identify required ports, environment variables, database migrations, and seed fixtures.
 - **Drive mechanism:** Select the native driving tool based on the surface:
-  - CLI/TUI: Interactive PTY or `herdr` terminal panes.
+  - CLI/TUI: Interactive PTY or Tern terminal panes.
   - Web: The `browser` eval global (`browser.navigate()`, `browser.click()`, ARIA role selectors, screenshots).
   - HTTP: `curl` commands checking response codes, headers, and JSON payloads.
 - **Observe:** Identify observable evidence: ARIA snapshots, screenshots, terminal transcripts, HTTP payloads, database records. Direct observation is mandatory: never infer behavior from build logs, unverified compiler passes, or proxy caches.
@@ -63,7 +63,7 @@ Completion criterion: Maintenance pointer is present in the generated skill docu
 ## Reply
 
 Hand back:
-- Primary surface identified and harness driver selected (CLI/TUI via PTY/`herdr`, web via `browser`, or HTTP via `curl`).
+- Primary surface identified and harness driver selected (CLI/TUI via PTY or Tern, web via `browser`, or HTTP via `curl`).
 - Path to created skill directory (`.omp/skills/verify-<app>/`) and seeded feature files.
 - Execution log of the scratch mutant proof confirming the check catches breaks.
 - Paths to surviving evidence artifacts.

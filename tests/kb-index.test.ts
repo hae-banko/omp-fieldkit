@@ -54,6 +54,9 @@ function sameContents(a: Map<string, string>, b: Map<string, string>): boolean {
 function runInterleaving(seed: number, steps: number): string | null {
   const fixture = createTempFixture("kb-index-pbt-");
   const root = fixture.dir;
+  // Anchor the simulated repository before opening the databases, even if a
+  // parent of the temp directory is itself an .omp workspace.
+  mkdirSync(join(root, ".git"));
   const rand = rng(seed);
   let tick = 0;
   let version = 0;
@@ -167,7 +170,7 @@ export async function runKbIndexSuite(): Promise<void> {
       writeFileSync(file, "# Note\ncheckpoint\n");
       utimesSync(file, old, old);
       if (searchKnowledge(fixture.dir, ["checkpoint"], { limit: 3 })[0]?.path !== ".omp/knowledge/records/note.md" ||
-          searchKnowledge(fixture.dir, ["starvation"], { limit: 3 }).length !== 0) {
+        searchKnowledge(fixture.dir, ["starvation"], { limit: 3 }).length !== 0) {
         fail("KB index: preserved-mtime replacement served obsolete content");
       }
     } finally {
@@ -222,8 +225,8 @@ export async function runKbIndexSuite(): Promise<void> {
       }
       const hits = searchKnowledge(fixture.dir, ["sqlite"], { limit: 3 });
       if (hits[0]?.path !== ".omp/knowledge/records/note.md" ||
-          searchKnowledge(fixture.dir, ["obsolete"], { limit: 3 }).length !== 0 ||
-          readFileSync(file, "utf8") !== body) {
+        searchKnowledge(fixture.dir, ["obsolete"], { limit: 3 }).length !== 0 ||
+        readFileSync(file, "utf8") !== body) {
         fail("KB index: schema upgrade did not rebuild from unchanged authoritative Markdown");
       }
     } finally {
@@ -375,6 +378,7 @@ export async function runKbIndexSuite(): Promise<void> {
   // A repo without knowledge files gets no index file.
   {
     const fixture = createTempFixture("kb-index-empty-");
+    mkdirSync(join(fixture.dir, ".git"));
     if (searchKnowledge(fixture.dir, ["anything"], { limit: 3 }).length !== 0) {
       fail("KB index: search in an empty repo returned hits");
     }

@@ -1,9 +1,11 @@
 // Prompt clarification extension adapted from dkmnx/pi-clarify.
 //
-// Adds /clarify slash command (on/off/toggle/debug/status), clarify_prompt tool with
+// Adds /fieldkit clarify state controls, clarify_prompt tool with
 // interactive TUI selection + custom text input, ~ single-turn bypass prefix,
 // and system prompt guideline injection when active.
 
+import { access } from "node:fs/promises";
+import { Worker } from "node:worker_threads";
 import { wrap } from "@oh-my-pi/pi-tui/text/width";
 import {
   asBeforeAgentStartEvent,
@@ -13,7 +15,7 @@ import {
   type ExtensionApi,
   type ToolResult,
 } from "../core/api.ts";
-import { findKnowledgeRoot, findRelevantKnowledge } from "../knowledge/knowledge.ts";
+import type { KbHit } from "../knowledge/kb-index.ts";
 import { toolResultCard } from "../research/research-format.ts";
 
 export interface ThemeHelper {
@@ -100,7 +102,33 @@ export function toggleClarifyState(args?: string, ctx?: CommandContext): boolean
   return enabled;
 }
 
-export function installClarify(pi: ExtensionApi): void {
+// Searching is optional prompt enrichment. Keep all corpus I/O and SQLite
+// locking off the UI thread, and don't delay a turn indefinitely on a slow disk.
+const KNOWLEDGE_SEARCH_TIMEOUT_MS = 500;
+
+async function searchPromptKnowledge(workerPath: string, cwd: string, prompt: string): Promise<KbHit[]> {
+  const available = await access(workerPath).then(() => true, (error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  });
+  if (!available) return [];
+
+  const worker = new Worker(workerPath, { workerData: { cwd, prompt } });
+  const { promise, resolve, reject } = Promise.withResolvers<KbHit[]>();
+  const timer = setTimeout(() => resolve([]), KNOWLEDGE_SEARCH_TIMEOUT_MS);
+  worker.once("message", resolve);
+  worker.once("error", reject);
+  worker.once("exit", (code) => reject(new Error(`Knowledge search worker exited before replying (${code})`)));
+  try {
+    return await promise;
+  } finally {
+    clearTimeout(timer);
+    // Don't wait for a worker that's inside a slow filesystem or SQLite call.
+    void worker.terminate();
+  }
+}
+
+export function installClarify(pi: ExtensionApi, searchWorkerPath: string): void {
   const { zod } = pi;
 
   pi.registerMessageRenderer(CLARIFY_DEBUG_CUSTOM_TYPE, (message: unknown) => {
@@ -151,7 +179,7 @@ export function installClarify(pi: ExtensionApi): void {
     }
   });
 
-  pi.on("before_agent_start", (event: unknown, ctx?: unknown): BeforeAgentStartEventResult | undefined => {
+  pi.on("before_agent_start", async (event: unknown, ctx?: unknown): Promise<BeforeAgentStartEventResult | undefined> => {
     const evt = asBeforeAgentStartEvent(event);
     if (!evt) return;
     const promptText = evt.prompt;
@@ -164,10 +192,9 @@ export function installClarify(pi: ExtensionApi): void {
     }
 
     // Zero-turn pitfall / record auto-surfacing
-    const cwd = asEventContext(ctx).cwd ?? process.cwd();
     if (promptText && !evt.systemPrompt.some((block) => block.includes("<relevant-knowledge>"))) {
-      const root = findKnowledgeRoot(cwd) ?? cwd;
-      const matches = findRelevantKnowledge(root, promptText);
+      const cwd = asEventContext(ctx).cwd ?? process.cwd();
+      const matches = await searchPromptKnowledge(searchWorkerPath, cwd, promptText);
       if (matches.length > 0) {
         const lines = matches.map(
           (m) => `- [${m.kind.toUpperCase()}] ${m.title} (${m.path}) — ${m.snippet}`,
@@ -181,15 +208,15 @@ export function installClarify(pi: ExtensionApi): void {
     const debugMessage =
       debugEnabled && clarifyActive
         ? {
-            customType: CLARIFY_DEBUG_CUSTOM_TYPE,
-            content: [
-              "- System Prompt Injection: ACTIVE",
-              `- Prompt Text: ${promptText}`,
-              "- Injected Guidelines: Present",
-            ].join("\n"),
-            display: true,
-            attribution: "user" as const,
-          }
+          customType: CLARIFY_DEBUG_CUSTOM_TYPE,
+          content: [
+            "- System Prompt Injection: ACTIVE",
+            `- Prompt Text: ${promptText}`,
+            "- Injected Guidelines: Present",
+          ].join("\n"),
+          display: true,
+          attribution: "user" as const,
+        }
         : undefined;
     if (appended.length === 0 && !debugMessage) return;
     return {

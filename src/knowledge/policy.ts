@@ -14,8 +14,8 @@ import { recordBlock } from "./kb-guard-status.ts";
 const KB_REASON =
   "Blocked: the knowledge base is append-only — records, pitfalls, and INDEX.md are never edited in place. " +
   "A new finding is a new file. " +
-  "Save what you learned with /record <title>, capture the failure with /pitfall <description>, " +
-  "or query past entries with the knowledge_read tool (or /record --recent). " +
+  "Save what you learned with /learn <finding>, capture the failure with /pitfall <description>, " +
+  "or query past entries with the knowledge_read tool (or /learn recent). " +
   "To overwrite an outdated entry, add a correcting one instead of editing the old file.";
 
 const AUDIT_REASON =

@@ -57,7 +57,7 @@ export function findKnowledgeRoot(startDir: string): string | null {
   const cached = knowledgeRootCache.get(startDir);
   if (cached !== undefined) return cached;
   let dir = startDir;
-  for (;;) {
+  for (; ;) {
     const candidateKb = join(dir, ".omp", "knowledge");
     const candidateAudits = join(dir, ".omp", "audits");
     if (
@@ -172,7 +172,7 @@ export function readKnowledge(root: string, query: KnowledgeQuery): KnowledgeRea
       validPaths.push(filePath);
     }
     if (lines.length === 0) {
-      const cmd = type === "records" ? "/record <title>" : "/pitfall <description>";
+      const cmd = type === "records" ? "/learn <finding>" : "/pitfall <description>";
       return {
         found: true,
         text: `○ No ${type} saved yet — use ${cmd} to capture your first finding.`,
@@ -426,7 +426,7 @@ export function readKnowledge(root: string, query: KnowledgeQuery): KnowledgeRea
                     }
                   }
                 }
-              } catch {}
+              } catch { }
             }
 
             // Scan direct subtopic files under audit directory (excluding overview.md and report.md)
@@ -458,7 +458,7 @@ export function readKnowledge(root: string, query: KnowledgeQuery): KnowledgeRea
                     }
                   }
                 }
-              } catch {}
+              } catch { }
             }
           }
         } else if (ent.isFile() && ent.name.endsWith(".md")) {
@@ -490,7 +490,7 @@ export function readKnowledge(root: string, query: KnowledgeQuery): KnowledgeRea
                     title: linkTitle || firstLine(subBody),
                   });
                   seenSubPaths.add(absPath);
-                } catch {}
+                } catch { }
               }
             }
           }

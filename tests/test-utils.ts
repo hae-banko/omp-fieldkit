@@ -39,40 +39,16 @@ export interface RegisteredTool {
 }
 
 export const EXPECTED_COMMANDS: Record<string, { companions?: number; silent?: boolean }> = {
-  "ask-me": {},
-  "grill-me": {},
-  "grill-with-docs": {},
-  hindsight: { silent: true },
-  clarify: { silent: true },
-  math: {},
-  audit: { companions: 1 },
-  triage: { companions: 2 },
-  "improve-codebase-architecture": { companions: 1 },
   "omp-setup": { companions: 5 },
-  "to-spec": {},
-  "to-tickets": {},
-  implement: {},
-  wayfinder: {},
   "omp-handoff": {},
-  "plugin-issue": {},
-  reference: { silent: true },
-  timeline: { silent: true },
-  tilt: { silent: true },
-  record: { companions: 1 },
+  learn: { companions: 1 },
   pitfall: { companions: 1 },
-  routinize: { companions: 2 },
+  fieldkit: { silent: true },
   research: { companions: 7 },
   "research-add-items": { companions: 1 },
   "research-add-fields": { companions: 1 },
   "research-deep": { companions: 7 },
   "research-report": { companions: 1 },
-  teach: { companions: 4 },
-  "writing-great-skills": { companions: 1 },
-  ponytail: { companions: 1 },
-  "ponytail-review": {},
-  "ponytail-debt": {},
-  "ponytail-audit": {},
-  council: {},
 };
 
 let globalFailures = 0;
@@ -184,12 +160,12 @@ export function createTestContext(): TestContext {
           return lastResult;
         }
 
-        if (event === "before_agent_start") {
+        if (event === "before_agent_start") return (async () => {
           const messages: unknown[] = [];
           let chainedSystemPrompt: unknown;
           let hasSystemPrompt = false;
           for (const listener of listeners) {
-            const res = listener(evt, ctx);
+            const res = await listener(evt, ctx);
             if (!res || typeof res !== "object") continue;
             const result = res as Record<string, unknown>;
             if ("systemPrompt" in result && result.systemPrompt !== undefined) {
@@ -213,7 +189,7 @@ export function createTestContext(): TestContext {
           if (messages.length === 1) result.message = messages[0];
           else if (messages.length > 1) result.message = messages;
           return result;
-        }
+        })();
 
         for (const listener of listeners) {
           const res = listener(evt, ctx);
@@ -326,7 +302,7 @@ export function createInteractiveCommandContext(
         resultVal = val;
       };
       let columns = 80;
-      const uiHost = { size: () => ({ columns, rows: 30 }), requestRender() {} };
+      const uiHost = { size: () => ({ columns, rows: 30 }), requestRender() { } };
       const comp = await factory(uiHost, {}, {}, done);
 
       const frames: Record<number, readonly string[]> = {};

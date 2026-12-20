@@ -25,22 +25,21 @@ authoring contract.
   - `src/core/` — `workspace.ts` (unified context), `completions.ts`, `markdown-lint.ts`, `locators.ts`, `bootstrap.ts`, `api.ts`.
   - `src/knowledge/` — `knowledge.ts`, `knowledge-tool.ts`, `kb-index.ts` (SQLite FTS5 search index), `policy.ts`, `kb-guard-status.ts`, `kb-index-injector.ts`.
   - `src/research/` — `research-dag.ts` (outline dependency graph), `research-store.ts`, `research-renderer.ts`, `research-format.ts`.
-  - `src/features/` — `timeline.ts`, `tilt.ts` (14-tier swear jar), `references.ts`, `recent-command.ts`, `clarify.ts`, `hindsight.ts`, `herdr-tools.ts`, `routines.ts`.
-  - `src/council/` — `council.ts` (deliberation engine, Star Chamber partitioner, domain presets, Ed25519 signer), `council-overlay.ts` (interactive TUI modal inspector).
+  - `src/features/` — `timeline.ts`, `tilt.ts` (14-tier swear jar), `references.ts`, `recent-command.ts`, `clarify.ts`, `hindsight.ts`, `routines.ts`.
 - `tests/` — **domain-grouped test suites** aggregated by `scripts/selftest.ts` (`npm test`):
   - `test-utils.ts` — mock ExtensionApi harness and failure collectors.
   - `commands.test.ts` — command registrations, companion disclosures, frontmatter linter, skill cross-references (`findBrokenSkillReferences`).
-  - `knowledge.test.ts` — policy guards, `knowledge_read`, `/record --recent` rendering.
+  - `knowledge.test.ts` — policy guards, `knowledge_read`, `/learn recent` rendering.
   - `research.test.ts` — DAG readiness, Kahn's cycle detection, dangling dependencies, project lifecycle, overlay.
-  - `features.test.ts` — timeline, tilt meter, clarify, hindsight, herdr output, routines.
-  - `tools.test.ts` — references, workspace roots, routines, triage, herdr argv.
+  - `features.test.ts` — timeline, tilt meter, clarify, hindsight, routines.
+  - `tools.test.ts` — references, workspace roots, routines, triage.
   - `kb-index.test.ts` — search index: random interleavings checked against the freshness invariants (`docs/state-machines.md` §3), ranking, removals.
 
 ## Adding a command
 
 1. Write the workflow body: `commands/<name>.md` (or a directory with companion files).
 2. Add a `CommandSpec` entry in `src/index.ts` — name, description, bodyPath, and companions if any.
-3. For zero-token local commands (like `/timeline`, `/tilt`, `/reference`), implement a local TS handler returning `{ handled: true }` so no LLM prompt is sent.
+3. A zero-token local utility is a `/fieldkit` subcommand (`FIELDKIT_SUBCOMMANDS` in `src/index.ts`), not a new top-level command. A new top-level command needs real use: one costs a line in every session bootstrap. Prefer a playbook in a skill router for model-driven workflows.
 4. Add a one-line entry to the README reference table.
 5. Add unit tests in `tests/commands.test.ts` or `tests/features.test.ts`.
 6. Run `npm test` and `npm run typecheck`.
@@ -64,7 +63,7 @@ Read `skills/improve-skills/playbooks/author.md` first. In short:
 All directory paths (`knowledge`, `routines`, `scratch`, `adr`, `audits`, `references`) resolve through `getWorkspaceContext(startDir)`. Never hardcode relative path joining (`../../.omp/...`); rely on the immutable, memoized workspace context.
 
 ### 2. Zero-Token Local TS Execution
-Commands that merely inspect local state, format cards, or toggle features (`/timeline`, `/reference`, `/tilt`, `/record --recent`, `/pitfall --recent`, `/clarify debug`) run entirely in local TypeScript handlers. They bypass the LLM workflow body, avoiding token burn and turn latency.
+Commands that merely inspect local state, format cards, or toggle features (`/fieldkit timeline|reference|tilt|audits|backlog|hindsight|clarify`, `/learn recent`, `/pitfall recent`) run entirely in local TypeScript handlers. They bypass the LLM workflow body, avoiding token burn and turn latency.
 
 ### 3. Inter-Agent Communication Protocol (OMP-IAP/v1)
 A prompt-level contract, not code: `commands/research/WEB-SEARCH-AGENT.md` tells research subagents to end with an `omp-iap/v1` envelope (`COMPLETED`, `BLOCKED`, `FAILED`) and to send `INFORM` over omp's `hub`; `/research-deep` reads them. Performatives: `INFORM`, `QUERY`, `PROPOSE`, `BLOCKED`, `COMPLETED`, `FAILED`.
@@ -77,10 +76,10 @@ A prompt-level contract, not code: `commands/research/WEB-SEARCH-AGENT.md` tells
 All markdown files across `commands/` and `skills/` are validated on every `npm test` via `src/core/markdown-lint.ts`. Checks verify unclosed frontmatter delimiters, duplicate keys, quote balances, and boolean scalar types.
 
 ### 6. Knowledge Base & Append-Only Policy
-`/record`, `/pitfall`, and `/research*` write to `<target-repo>/.omp/knowledge/`:
+`/learn`, `/pitfall`, and `/research*` write to `<target-repo>/.omp/knowledge/`:
 - **Append-only** — existing records/pitfalls/INDEX are protected by `src/knowledge/policy.ts` against `edit`, overwriting `write`, and destructive shell operations.
 - **Timestamped names** — `YYYY-MM-DD_<slug>.md`.
-- **Indexed** — every entry appends one line to `INDEX.md`. Append-only, so entries accumulate oldest→newest in file order (`/record --recent` reads the tail). NEVER `edit` `INDEX.md` — the runtime guard blocks it; append via a shell redirect (`>>`) and create the file with `write` only when it is missing.
+- **Indexed** — every entry appends one line to `INDEX.md`. Append-only, so entries accumulate oldest→newest in file order (`/learn recent` reads the tail). NEVER `edit` `INDEX.md` — the runtime guard blocks it; append via a shell redirect (`>>`) and create the file with `write` only when it is missing.
 - **Searched through a rebuildable index** — `knowledge_read` `query` and `<relevant-knowledge>` use `src/knowledge/kb-index.ts`, an FTS5 cache at `.omp/cache/kb-index.sqlite` (schema version 3) that ignores itself in git. Source path discovery resolves via `getWorkspaceContext(startDir)` so ownership and roots are consistent. The markdown stays the source of truth. Its freshness rules are listed in `docs/state-machines.md` §3 (KB Search Index): sentinel watermark, path set comparison, and content SHA-256 fingerprint verification (detecting same-path preserved-mtime replacements such as `cp -p`). Search results maintain deterministic BM25 score ordering with repo-relative path tie-breaking. Live SQLite/WAL files are never unlinked or renamed while sessions run (unsafe concurrency). On cache access, SQLite corruption, busy timeout (100ms), or read-only errors, search automatically falls back to an ephemeral in-memory SQLite FTS5 index over the Markdown corpus using the identical ranking, propagating markdown source read errors and never returning an empty false success. Optional persistent repair: close omp sessions then delete `kb-index.sqlite`, `-wal`, `-shm`, and `kb-index.stamp`. A change to the watermark, the stale check, the scan order or the commit must keep `tests/kb-index.test.ts` passing and update that section.
 
 ### 7. TUI Card Rendering (76-Column ANSI Invariant)
@@ -98,7 +97,7 @@ Every slash command and every handler in `src/**` MUST respect the user-facing U
 2. **No `--` prefix in user-facing flag/keyword syntax.** Document flags as bare keywords (`quick`, `deep`, `save`, `ml`, `overlay`, `verbose`). The parser MUST still accept `--quick` as a tolerant synonym for muscle memory, but the prose examples in `commands/<name>.md` and `skills/<name>/SKILL.md` show bare form only.
 3. **No editor echo. No input mutation. No `sendUserMessage`.** NEVER call `ctx.ui.setEditorText` or `ctx.ui.pasteToEditor` from a command handler. NEVER call `pi.sendUserMessage` from a command handler at all — it injects the literal text as a user message, the TUI mirrors it back into the editable prompt buffer, and submitting that text re-runs the command (the `(QUICK)` / `(RAW)` / `(EMBEDDED)` repaint on `/council`, and `/pitfall` executing twice). Start the turn with `pi.sendMessage(<hidden body>, { triggerTurn: true })`; dispatch any other command through `invokeCommandSpec` / `dispatchCommandLine` in `src/index.ts`.
 4. **Status-bar text is for the user.** No sub-mode stamps like `(QUICK)` in `ctx.ui.setStatus` — that's routing metadata, not user-readable progress.
-5. **Autocomplete every flag and subcommand.** `getArgumentCompletions` MUST surface every subcommand (`list`, `init`, `edit`, `config`, `status`, `recent`, `show`, `add-items`, `add-fields`, `validate`, `dashboard`, `report`), every keyword, and every named preset. When the user types the first token of a subcommand (`/council e`), narrow to matching subcommand heads only.
+5. **Autocomplete every flag and subcommand.** `getArgumentCompletions` MUST surface every subcommand (`list`, `init`, `edit`, `config`, `status`, `recent`, `show`, `add-items`, `add-fields`, `validate`, `dashboard`, `report`), every keyword, and every named preset. When the user types the first token of a subcommand (`/fieldkit t` → `timeline`, `tilt`), narrow to matching subcommand heads only.
 6. **Default verbosity = silent card.** Single visually rich card in chat; no wall of reasoning prose. `verbose` keyword (no `--`) opts in to multi-stage detail.
 
 7. **Zero Cross-Turn Queue Leaks (Interaction Invariant).**
@@ -116,7 +115,7 @@ Every slash command and every handler in `src/**` MUST respect the user-facing U
 - `main` moves via reviewed PRs, never direct pushes.
 - A user-invoked command must never invoke another user-invoked command — delegate to model-invoked skills instead.
 - `commands/` and `skills/` are both promoted: everything in them ships.
-- `/omp-setup` must run once per target repo before tracker-dependent commands (`/to-spec`, `/to-tickets`, `/triage`, `/wayfinder`, the `review` code-review playbook) work.
+- `/omp-setup` must run once per target repo before tracker-dependent commands (the `deliver` playbooks and the `review` code-review playbook) work.
 - **A pushed tag is not a GitHub Release.** `.github/workflows/release.yml` turns a tag into a Release by extracting that version's notes from `CHANGELOG.md`, so every release needs a heading in one of two accepted styles: `## [X.Y.Z] - <date>` or `## vX.Y.Z — <title>` (the extractor stops at the next `## ` heading). A tag whose `package.json` version or CHANGELOG heading is missing fails the run and publishes nothing — retry without moving the tag via `gh workflow run release.yml -f tag=vX.Y.Z`.
 
 ## Attribution

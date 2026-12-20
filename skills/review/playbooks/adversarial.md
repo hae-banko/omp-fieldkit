@@ -2,7 +2,7 @@
 
 Use when stress-testing a change, pull request, or design with parallel adversaries where findings survive only when proven by executing real code.
 
-Scope is what the user named (branch, commit range, PR, or design document; a slash command passes it under `## User's arguments`). If unspecified, use the current branch diff against its merge-base.
+Scope is what the user named (branch, commit range, PR, or design document). If unspecified, use the current branch diff against its merge-base.
 
 ## Steps
 

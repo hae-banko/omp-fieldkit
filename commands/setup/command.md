@@ -28,7 +28,7 @@ Lead each section with the recommended answer so the user can accept it in a wor
 
 **Section A — Issue tracker.**
 
-> Explainer: The "issue tracker" is where issues live for this repo. Commands like `/to-tickets`, `/triage`, and `/to-spec` read from and write to it — they need to know whether to call `gh issue create`, write a markdown file under `.omp/scratch/`, or follow some other workflow you describe. Pick the place you actually track work for this repo.
+> Explainer: The issue tracker is where issues live for this repo. The delivery playbooks for writing specs, breaking them into tickets, and triaging requests read from and write to it. They need to know whether to use `gh issue create`, write a markdown file under `.omp/scratch/`, or follow another workflow. Pick the place you actually track work for this repo.
 
 Default posture: **local markdown**. If the repo already uses `.omp/scratch/` (or legacy `.scratch/`), propose that. Offer:
 
@@ -45,7 +45,7 @@ Ask exactly one question:
 
 > Do you want to keep the default triage labels? (recommended: **yes**)
 
-The defaults are the five canonical roles, each label string equal to its name: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. On **yes**, write them as-is. Only if the user says no — usually because their tracker already uses other names (e.g. `bug:triage` for `needs-triage`) — collect the overrides so `/triage` applies existing labels instead of creating duplicates.
+The defaults are the five canonical roles, each label string equal to its name: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. On **yes**, write them as-is. Only if the user says no — usually because their tracker already uses other names (e.g. `bug:triage` for `needs-triage`) — collect the overrides so `skill://deliver/playbooks/triage.md` applies existing labels instead of creating duplicates.
 
 **Section C — Domain docs.** Default to **single-context** — one `CONTEXT.md` + `.omp/adr/` at the repo root (with legacy `docs/adr/` supported as a fallback). This fits almost every repo; write it without asking.
 

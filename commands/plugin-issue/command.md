@@ -2,7 +2,7 @@ Report a bug or missing feature in this plugin (omp-fieldkit) as a GitHub issue 
 
 ## Trigger
 
-`/plugin-issue <what's wrong or what feature you want>`
+`/fieldkit issue <what's wrong or what feature you want>`
 
 ## Behavior
 
@@ -57,6 +57,6 @@ Report a bug or missing feature in this plugin (omp-fieldkit) as a GitHub issue 
 
 ## Notes
 
-- The issue lands in the plugin repo's backlog — triage it later by running `/omp-setup` + `/triage` inside `omp-fieldkit` itself.
+- The issue lands in the plugin repo's backlog — triage it later inside `omp-fieldkit` itself with `/omp-setup` and the triage playbook (`skill://deliver/playbooks/triage.md`).
 - `bug` and `enhancement` are the only labels; the repo is the plugin, nothing else needs labeling.
 - Never invent reproduction steps, version numbers, or environment details. If you don't know, say so in the body.

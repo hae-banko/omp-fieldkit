@@ -1,6 +1,6 @@
 ---
 name: improve-skills
-description: Skills authoring, evaluation, reflection, and evolution. Use when writing or editing skills well; evaluating or A/B testing a skill change ("did this skill change help"); reflecting on the active session to mine learnings ("reflect"); eliminating recurring corrections and repeated mistakes at the highest architectural level ("/correct"); or mining past sessions for preferences and workflows ("automate me", "workflow from chats").
+description: "Improve skills and workflows: author or refine skills, A/B test a skill change, reflect on the active session, prevent recurring mistakes structurally, mine past sessions for preferences, or routinize repeated work into parameterized scripts and list or run existing routines."
 ---
 
 # Improve Skills
@@ -14,6 +14,7 @@ Author, evaluate, reflect upon, and eliminate mistakes in agent skills and repos
 | Mine the active session for learnings and route them into skill improvements | [playbooks/reflect.md](playbooks/reflect.md) | Read-only report; applies skill edits only after approval |
 | Stop recurring agent mistakes permanently via architecture, types, linters, tests, and AGENTS.md | [playbooks/correct.md](playbooks/correct.md) | Modifies code, tests, or rules after approval |
 | Mine past session transcripts to capture user preferences, workflows, or personal mode skills | [playbooks/from-sessions.md](playbooks/from-sessions.md) | Read-only report; modifies artifacts only after approval |
+| Routinize repeated work or list or run an existing routine | [playbooks/routinize.md](playbooks/routinize.md) | Writes approved routines or extensions; runs named routines on request |
 
 ## Routing Rules
 

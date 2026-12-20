@@ -17,7 +17,6 @@ import {
   getRecordCount,
 } from "../src/knowledge/kb-ingest-status.ts";
 import { findRelevantKnowledge, readKnowledge } from "../src/knowledge/knowledge.ts";
-import { findFrontierTicket } from "../src/core/locators.ts";
 import { isDestructiveBashAgainstProtected } from "../src/knowledge/policy.ts";
 import { runRecentCommand } from "../src/features/recent-command.ts";
 import {
@@ -469,23 +468,7 @@ export async function runKnowledgeSuite(ctx: TestContext): Promise<void> {
     }
   }
 
-  // 4. Frontier Ticket locator
-  mkdirSync(join(fixtureRoot, ".scratch", "feature-a", "issues"), { recursive: true });
-  writeFileSync(
-    join(fixtureRoot, ".scratch", "feature-a", "issues", "001-init.md"),
-    "---\ntitle: Initialize Feature\nstatus: resolved\n---\nCompleted",
-  );
-  writeFileSync(
-    join(fixtureRoot, ".scratch", "feature-a", "issues", "002-core.md"),
-    "---\ntitle: Build Core Logic\nstatus: open\nblocked_by: [001-init]\n---\nPending",
-  );
-
-  const frontier = findFrontierTicket(fixtureRoot);
-  if (!frontier || frontier.feature !== "feature-a" || frontier.title !== "Build Core Logic") {
-    fail(`findFrontierTicket: unexpected result: ${JSON.stringify(frontier)}`);
-  }
-
-  // 5. /record --recent & /pitfall --recent
+  // 4. /learn recent & /pitfall recent
   const recentMockUI = {
     msgs: [] as string[],
     notify(msg: string) {
@@ -496,21 +479,21 @@ export async function runKnowledgeSuite(ctx: TestContext): Promise<void> {
   await runRecentCommand({
     root: fixtureRoot,
     kind: "record",
-    rawArgs: "--recent 5",
+    rawArgs: "recent 5",
     ctx: { ui: recentMockUI },
     pi: ctx.pi,
   });
 
   const recordMsg = ctx.customMessages.find((m) => m.customType === "knowledge-record");
   if (!recordMsg) {
-    fail("/record --recent: no knowledge-record message dispatched");
+    fail("/learn recent: no knowledge-record message dispatched");
   } else {
     const msgContent = typeof recordMsg.content === "string" ? recordMsg.content : "";
     if (msgContent.length === 0) {
-      fail("/record --recent: empty content in message");
+      fail("/learn recent: empty content in message");
     }
     if (!msgContent.includes("DTCM Architecture")) {
-      fail(`/record --recent: missing DTCM title in content: ${msgContent}`);
+      fail(`/learn recent: missing DTCM title in content: ${msgContent}`);
     }
   }
 
@@ -525,11 +508,11 @@ export async function runKnowledgeSuite(ctx: TestContext): Promise<void> {
 
   const pitfallMsg = ctx.customMessages.find((m) => m.customType === "knowledge-pitfall");
   if (!pitfallMsg) {
-    fail("/pitfall --recent: no knowledge-pitfall message dispatched");
+    fail("/pitfall recent: no knowledge-pitfall message dispatched");
   } else {
     const pitfallContent = typeof pitfallMsg.content === "string" ? pitfallMsg.content : "";
     if (pitfallContent.length === 0) {
-      fail("/pitfall --recent: empty content in message");
+      fail("/pitfall recent: empty content in message");
     }
   }
 

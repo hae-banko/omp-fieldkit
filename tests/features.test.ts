@@ -1,6 +1,6 @@
-// Features Subsystem Test Suite: Timeline, Tilt, Clarify, Hindsight, Herdr, and Routines
+// Features Subsystem Test Suite: Timeline, Tilt, Clarify, and Hindsight
 
-import { readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createTiltCard,
@@ -32,7 +32,6 @@ import {
   reloadHindsightConfig,
   setHindsightEnabled,
 } from "../src/features/hindsight.ts";
-import { parseHerdrOutput } from "../src/features/herdr-tools.ts";
 import {
   createTempFixture,
   fail,
@@ -48,7 +47,7 @@ export async function runFeaturesSuite(ctx: TestContext): Promise<void> {
   const sampleTimelineContent = [
     "TIMELINE DIGEST — test-project (2 events)",
     "2026-08-26 · [git] feat: unified card architecture",
-    "2026-08-25 · [record] 2026-08-25_council_debate.md",
+    "2026-08-25 · [record] 2026-08-25_cache_notes.md",
   ].join("\n");
   const timelineBox = createTimelineCard(sampleTimelineContent);
   const timelineRows = timelineBox.render(100);
@@ -258,39 +257,62 @@ export async function runFeaturesSuite(ctx: TestContext): Promise<void> {
       if (event === "input") clarifyHandlers.input = handler as EventHandler;
       if (event === "before_agent_start") clarifyHandlers.beforeStart = handler as EventHandler;
     },
-    registerCommand: () => {},
-    registerMessageRenderer: () => {},
-    registerTool: () => {},
+    registerCommand: () => { },
+    registerMessageRenderer: () => { },
+    registerTool: () => { },
   } as unknown as ExtensionApi;
-  installClarify(mockPiClarify);
+  installClarify(mockPiClarify, join(import.meta.dirname, "../src/knowledge/kb-search-worker.ts"));
 
   // Runtime-shaped before_agent_start (systemPrompt: string[]); returns the
   // chained system prompt as one string for assertions.
-  const promptAfterClarify = (prompt: string): string => {
-    const res = clarifyHandlers.beforeStart?.({ type: "before_agent_start", prompt, systemPrompt: ["base prompt"] });
+  const promptAfterClarify = async (prompt: string, cwd: string): Promise<string> => {
+    const res = await clarifyHandlers.beforeStart?.(
+      { type: "before_agent_start", prompt, systemPrompt: ["base prompt"] },
+      { cwd },
+    );
     const blocks = res && typeof res === "object" && "systemPrompt" in res ? res.systemPrompt : undefined;
     return Array.isArray(blocks) ? blocks.join("\n") : "base prompt";
   };
 
-  // SF-3: Aborted tilde command does not poison subsequent prompt
-  clarifyHandlers.input?.({ text: "~/timeline" });
-  if (!promptAfterClarify("how do I fix the bug?").includes("Prompt Clarification Active")) {
-    fail("clarify: aborted tilde command permanently suppressed clarification on subsequent normal prompt");
-  }
+  const clarifyFixture = createTempFixture("clarify-kb-");
+  try {
+    const { dir } = clarifyFixture;
+    // SF-3: Aborted tilde command does not poison subsequent prompt.
+    clarifyHandlers.input?.({ text: "~/fieldkit timeline" });
+    if (!(await promptAfterClarify("how do I fix the bug?", dir)).includes("Prompt Clarification Active")) {
+      fail("clarify: aborted tilde command permanently suppressed clarification on subsequent normal prompt");
+    }
 
-  // Bypassed prompt consumes bypass for that exact prompt text
-  const bypassInput = { type: "input", source: "interactive", text: "~skip clarify for this" };
-  const bypassResult = clarifyHandlers.input?.(bypassInput) as { text?: string } | undefined;
-  if (bypassResult?.text !== "skip clarify for this" || bypassInput.text !== "~skip clarify for this") {
-    fail("clarify: input hook should return rewritten text without mutating the event");
-  }
-  if (promptAfterClarify("skip clarify for this").includes("Prompt Clarification Active")) {
-    fail("clarify: ~ prefixed prompt was not bypassed");
-  }
+    // Bypassed prompt consumes bypass for that exact prompt text.
+    const bypassInput = { type: "input", source: "interactive", text: "~skip clarify for this" };
+    const bypassResult = clarifyHandlers.input?.(bypassInput) as { text?: string } | undefined;
+    if (bypassResult?.text !== "skip clarify for this" || bypassInput.text !== "~skip clarify for this") {
+      fail("clarify: input hook should return rewritten text without mutating the event");
+    }
+    if ((await promptAfterClarify("skip clarify for this", dir)).includes("Prompt Clarification Active")) {
+      fail("clarify: ~ prefixed prompt was not bypassed");
+    }
+    if (!(await promptAfterClarify("skip clarify for this", dir)).includes("Prompt Clarification Active")) {
+      fail("clarify: bypass was not consumed on first use");
+    }
 
-  // Next prompt with same text is not bypassed again (consumed)
-  if (!promptAfterClarify("skip clarify for this").includes("Prompt Clarification Active")) {
-    fail("clarify: bypass was not consumed on first use");
+    const records = join(dir, ".omp", "knowledge", "records");
+    const audit = join(dir, ".omp", "audits", "unrelated");
+    mkdirSync(records, { recursive: true });
+    mkdirSync(audit, { recursive: true });
+    writeFileSync(join(audit, "overview.md"), "# Audit checkpoint");
+    const empty = await promptAfterClarify("checkpoint", dir);
+    if (empty.includes("<relevant-knowledge>") || existsSync(join(dir, ".omp/cache/kb-index.sqlite"))) {
+      fail("clarify: an empty KB should not be indexed or injected");
+    }
+
+    writeFileSync(join(records, "locking.md"), "# SQLite checkpoint\n\nAn interrupted WAL checkpoint.");
+    const populated = await promptAfterClarify("checkpoint", dir);
+    if (!populated.includes("<relevant-knowledge>") || !populated.includes("SQLite checkpoint")) {
+      fail("clarify: first entry after an empty KB was not surfaced");
+    }
+  } finally {
+    clarifyFixture.cleanup();
   }
 
   // SF-5 / SF-6 / SF-7 / D45 / D46 / D47: Tilt root boundary, session strikes, and corrupt quarantine
@@ -337,12 +359,5 @@ export async function runFeaturesSuite(ctx: TestContext): Promise<void> {
   if (parsedSubject !== "feat(auth): add login | fix session leak") {
     fail(`timeline: commit subject truncated at pipe: expected 'feat(auth): add login | fix session leak', got '${parsedSubject}'`);
   }
-  // 5. Herdr Output Classifier
-  const errOut = parseHerdrOutput('{"error":{"message":"pane not found"}}');
-  if (errOut.ok !== false) fail("parseHerdrOutput: expected error result");
-  const resOut = parseHerdrOutput('{"result":{"id":"p1","status":"done"}}');
-  if (!resOut.ok || (resOut.value as { id: string })?.id !== "p1") fail("parseHerdrOutput: json-success mismatch");
-  const rawOut = parseHerdrOutput("raw terminal output line 1\nline 2");
-  if (!rawOut.ok || rawOut.value !== "raw terminal output line 1\nline 2") fail("parseHerdrOutput: raw-text mismatch");
 }
 

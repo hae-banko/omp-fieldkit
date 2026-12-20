@@ -1,4 +1,4 @@
-// /timeline — LOCAL, deterministic project history & progress digest.
+// /fieldkit timeline — LOCAL, deterministic project history & progress digest.
 //
 // Mirrors the /recent pattern (src/recent-command.ts): runs in TS only — no
 // command body injected, no user prompt queued, no model turn (zero LLM
@@ -217,7 +217,7 @@ export function getUnifiedTimeline(root: string, limit: number): TimelineItem[] 
  */
 export function formatTimelineLines(items: TimelineItem[]): string[] {
   if (items.length === 0) {
-    return ["○ No history events found — start by running /record <title> or /omp-setup."];
+    return ["○ No history events found — start by running /learn <title> or /omp-setup."];
   }
 
   const lines: string[] = [];
@@ -276,7 +276,7 @@ export function createTimelineCard(content: string, theme?: unknown): RowsView {
         divider: true,
       },
     ],
-    footerActions: ["Tip: /timeline <limit> to adjust event count", "Esc: Dismiss"],
+    footerActions: ["Tip: /fieldkit timeline <limit> to adjust event count", "Esc: Dismiss"],
   };
 
   return createTuiCard(spec, theme);

@@ -2,7 +2,7 @@
 
 Use when a large task fits no narrower playbook or command: a migration across many files, an ambitious multi-part change, or a long run the user will review after stepping away ("figure it out"). The first deliverable is the workflow itself, written down before any code: phases sized to the risk, a hypothesis loop for each unit, and a decision log the user can audit.
 
-Not this playbook: a multi-session map of open decisions is `/wayfinder`; splitting an agreed plan into tracker tickets is `/to-tickets`; one module's shape is [playbooks/interface.md](interface.md).
+Not this playbook: for a multi-session map of open decisions see [skill://deliver/playbooks/wayfinder.md](../../deliver/playbooks/wayfinder.md); for splitting an agreed plan into tracker tickets see [skill://deliver/playbooks/tickets.md](../../deliver/playbooks/tickets.md); for one module's shape see [skill://design/playbooks/interface.md](interface.md).
 
 ## Steps
 

@@ -270,8 +270,9 @@ export function searchKnowledge(
   terms: readonly string[],
   opts: { limit: number; kinds?: readonly KbDocKind[] },
 ): KbHit[] {
+  if (terms.length === 0) return [];
   root = getWorkspaceContext(root).root;
-  if (terms.length === 0 || listCorpus(root).length === 0) return [];
+  if (!listCorpus(root).some(({ kind }) => opts.kinds?.includes(kind) ?? true)) return [];
   const match = terms
     .slice(0, MAX_TERMS)
     .map((t) => `"${t.replaceAll('"', '""')}"*`)

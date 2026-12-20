@@ -1,6 +1,6 @@
 ---
 name: review
-description: "Code review in six modes. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to 'review since X' (standards + spec review); asks what a change could break or its blast radius; wants adversarial review ('tear this apart', 'try to break it', 'stress test this'); asks 'is this over-engineered', 'what can we delete', 'simplify review', 'audit this codebase', 'find bloat'; or asks for ponytail debt ('what did ponytail defer', 'list the shortcuts'). Reports only, never fixes."
+description: "Review a branch, PR, or work in progress against standards and spec; trace blast radius; stress-test a change; find over-engineering in a diff or bloat across a repo; list ponytail debt; audit a codebase area into .omp/audits; or review a design doc, spec, or RFC with fresh-context goldfish reviewers before building. Reports only, never fixes."
 ---
 
 # Review Router
@@ -15,6 +15,8 @@ Route code, architecture, and complexity reviews to dedicated analytical playboo
 | Review a diff or branch exclusively for complexity, dead flexibility, and cuts ("over-engineering review", "what can we delete", "is this over-engineered") | [playbooks/overengineering-diff.md](playbooks/overengineering-diff.md) | Read-only report |
 | Audit an entire repository for architectural bloat and redundant dependencies ("audit codebase", "find bloat") | [playbooks/overengineering-audit.md](playbooks/overengineering-audit.md) | Read-only report |
 | Harvest deliberate shortcut comments and upgrade triggers into a debt ledger ("ponytail debt", "ponytail ledger", "what did ponytail defer") | [playbooks/ponytail-debt.md](playbooks/ponytail-debt.md) | Read-only report |
+| Audit a codebase area, architecture, or idea and save a formal report | [playbooks/audit.md](playbooks/audit.md) | Writes or revises a report in `.omp/audits/` |
+| Review a design doc, spec, or RFC with fresh-context goldfish reviewers before building | [playbooks/design-doc.md](playbooks/design-doc.md) | Runs isolated reviewers; read-only report by default |
 
 ## Routing Rules
 
@@ -24,4 +26,4 @@ Route code, architecture, and complexity reviews to dedicated analytical playboo
 
 ## Shared Family Rules
 
-- All review playbooks are report-only. Never apply code modifications, edits, or commits unless the user explicitly requests them after reviewing the report.
+- Review produces a report, not implementation changes. Only write the requested audit artifact or apply user-approved follow-up changes.

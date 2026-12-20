@@ -101,7 +101,7 @@ skills/<router>/scripts/...           runnable helpers
 
 ## Procedure
 
-Scope is set by the user's argument (e.g. `/writing-great-skills <target>`) or the skill under discussion.
+Scope is what the user named or the skill under discussion.
 
 1. **Scope and invocation mode.**
    Determine whether the capability requires model discovery or manual execution. Identify the leading word and unique trigger phrases for each distinct branch.

@@ -13,7 +13,7 @@ code is the code never written.
 
 ACTIVE EVERY RESPONSE. No drift back to over-building. Still active if
 unsure. Off only: "stop ponytail" / "normal mode". Default: **full**.
-Switch: `/ponytail lite|full|ultra`.
+Use the intensity the user named (`lite`, `full`, or `ultra`) and acknowledge explicit mode changes briefly. For a review of a diff, repository bloat, or deliberate shortcuts, use [skill://review/playbooks/overengineering-diff.md](../review/playbooks/overengineering-diff.md), [skill://review/playbooks/overengineering-audit.md](../review/playbooks/overengineering-audit.md), or [skill://review/playbooks/ponytail-debt.md](../review/playbooks/ponytail-debt.md), respectively.
 
 ## The ladder
 

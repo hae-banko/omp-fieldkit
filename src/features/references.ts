@@ -1,4 +1,4 @@
-// /reference — LOCAL, deterministic corpus management.
+// /fieldkit reference — LOCAL, deterministic corpus management.
 //
 // The command executes git itself (clone / pull / rev-parse / remote get-url)
 // with an args array — never shell interpolation — and reports the result as
@@ -175,11 +175,11 @@ async function addReference(pi: ExtensionApi, root: string, rawArgs: string, ctx
   const url = tokens[0] ?? "";
   const customName = tokens[1];
   if (!url) {
-    emitError(pi, ctx, "Missing URL — /reference add <url> [name]");
+    emitError(pi, ctx, "Missing URL — /fieldkit reference add <url> [name]");
     return;
   }
   if (tokens.length > 2) {
-    emitError(pi, ctx, "Too many arguments — /reference add <url> [name]");
+    emitError(pi, ctx, "Too many arguments — /fieldkit reference add <url> [name]");
     return;
   }
   const name = customName ?? deriveReferenceName(url);
@@ -198,7 +198,7 @@ async function addReference(pi: ExtensionApi, root: string, rawArgs: string, ctx
       emitError(
         pi,
         ctx,
-        `.omp/references/${name} exists as an unmanaged leftover directory — remove it with /reference remove ${name} before adding`,
+        `.omp/references/${name} exists as an unmanaged leftover directory — remove it with /fieldkit reference remove ${name} before adding`,
       );
       return;
     }
@@ -209,11 +209,11 @@ async function addReference(pi: ExtensionApi, root: string, rawArgs: string, ctx
       emitError(
         pi,
         ctx,
-        `.omp/references/${name} already exists (origin: ${existingOrigin}) — use /reference add ${url} <other-name> to add under a distinct directory`,
+        `.omp/references/${name} already exists (origin: ${existingOrigin}) — use /fieldkit reference add ${url} <other-name> to add under a distinct directory`,
       );
       return;
     }
-    emitError(pi, ctx, `.omp/references/${name} already exists — use /reference update ${name}`);
+    emitError(pi, ctx, `.omp/references/${name} already exists — use /fieldkit reference update ${name}`);
     return;
   }
   ctx.ui?.notify?.(`Cloning ${name} from ${url}…`, "info");
@@ -223,7 +223,7 @@ async function addReference(pi: ExtensionApi, root: string, rawArgs: string, ctx
   } catch (err) {
     try {
       rmSync(target, { recursive: true, force: true });
-    } catch {}
+    } catch { }
     emitError(pi, ctx, `Clone failed for ${name}: ${errMessage(err)}`);
     return;
   }
@@ -258,7 +258,7 @@ async function updateReference(
     return;
   }
   if (!existsSync(join(target, ".git"))) {
-    emitError(pi, ctx, `.omp/references/${name} is not an installed reference — use /reference add <url>`);
+    emitError(pi, ctx, `.omp/references/${name} is not an installed reference — use /fieldkit reference add <url>`);
     return;
   }
   const before = await runGit(["rev-parse", "HEAD"], target)
@@ -305,7 +305,7 @@ async function listCorpus(pi: ExtensionApi, root: string, ctx: CommandContext): 
   const names = listReferences(root);
   const unmanaged = listUnmanagedReferences(root);
   if (names.length === 0 && unmanaged.length === 0) {
-    emitCard(pi, ctx, "Reference corpus is empty — /reference add <url> starts it", "Reference corpus is empty");
+    emitCard(pi, ctx, "Reference corpus is empty — /fieldkit reference add <url> starts it", "Reference corpus is empty");
     return;
   }
   const rows = await Promise.all(
@@ -323,7 +323,7 @@ async function listCorpus(pi: ExtensionApi, root: string, ctx: CommandContext): 
     }),
   );
   const unmanagedRows = unmanaged.map(
-    (u) => `${u}: [unmanaged leftover directory — clean with /reference remove ${u}]`,
+    (u) => `${u}: [unmanaged leftover directory — clean with /fieldkit reference remove ${u}]`,
   );
   const allRows = [...rows, ...unmanagedRows];
   const totalCount = names.length + unmanaged.length;
@@ -370,7 +370,7 @@ export async function runReferenceCommand(
       await removeReference(pi, root, rest, ctx);
       return;
     }
-    emitError(pi, ctx, `Unknown subcommand "${head}" — /reference add <url> [name] | update <name> | remove <name> | list`);
+    emitError(pi, ctx, `Unknown subcommand "${head}" — /fieldkit reference add <url> [name] | update <name> | remove <name> | list`);
   } catch (err) {
     emitError(pi, ctx, `Reference command failed: ${errMessage(err)}`);
   }
@@ -390,10 +390,10 @@ export function createReferenceCard(content: string, theme?: unknown): RowsView 
     badges: [{ label: "type", value: "cloned corpus", intent: "accent" }],
     sections: [
       {
-        content: body.length > 0 ? body : ["○ No reference repositories cloned yet — use /reference add <url> to add."],
+        content: body.length > 0 ? body : ["○ No reference repositories cloned yet — use /fieldkit reference add <url> to add."],
       },
     ],
-    footerActions: ["/reference add <url> [name] | update <name> | remove <name> | list", "Esc: Dismiss"],
+    footerActions: ["/fieldkit reference add <url> [name] | update <name> | remove <name> | list", "Esc: Dismiss"],
   };
 
   return createTuiCard(spec, theme);

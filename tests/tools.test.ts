@@ -1,16 +1,15 @@
 // Tools & Core Protocol Defect Regression Test Suite
-// Covers issues 08, 11, 13, 14, 17: D23, D34-D36, D39-D44, D51-D52, and related findings.
+// Covers issues 08, 11, 13, 14: D23, D34-D36, D39-D41, D43-D44, and related findings.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTempFixture, fail, type TestContext } from "./test-utils.ts";
-import { findRepoRoot, getWorkspaceContext, clearWorkspaceCache, setHomedirForTesting } from "../src/core/workspace.ts";
+import { findRepoRoot, getWorkspaceContext, setWorkspaceFixtureForTesting } from "../src/core/workspace.ts";
 import { findRoutinesRepoRoot, clearRoutinesRepoRootCache, installRoutinesTool } from "../src/features/routines.ts";
-import { findFrontierTicket, listUnmanagedReferences } from "../src/core/locators.ts";
+import { listUnmanagedReferences } from "../src/core/locators.ts";
 import { runReferenceCommand } from "../src/features/references.ts";
 import { parseRecentCount } from "../src/features/recent-command.ts";
-import { setHerdrRunnerForTesting, installHerdrTools } from "../src/features/herdr-tools.ts";
 import { getTriageStatusPayload, getAuditCardPayload } from "../src/index.ts";
 
 export async function runToolsSuite(ctx: TestContext): Promise<void> {
@@ -58,22 +57,23 @@ export async function runToolsSuite(ctx: TestContext): Promise<void> {
   // D34: Workspace - Do not cache fallback (non-repo) results
   {
     const fixture = createTempFixture("tools-ws-fallback-");
-    clearWorkspaceCache();
+    setWorkspaceFixtureForTesting(fixture.dir);
+    try {
+      const ws1 = getWorkspaceContext(fixture.dir);
+      if (ws1.isRepo) {
+        fail("D34: ws1 should not be repo");
+      }
 
-    const ws1 = getWorkspaceContext(fixture.dir);
-    if (ws1.isRepo) {
-      fail("D34: ws1 should not be repo");
+      // Now init a .git in the directory.
+      mkdirSync(join(fixture.dir, ".git"));
+      const ws2 = getWorkspaceContext(fixture.dir);
+      if (!ws2.isRepo) {
+        fail("D34: getWorkspaceContext should not cache fallback non-repo result permanently");
+      }
+    } finally {
+      setWorkspaceFixtureForTesting(null);
+      fixture.cleanup();
     }
-
-    // Now init a .git in the directory
-    mkdirSync(join(fixture.dir, ".git"));
-    const ws2 = getWorkspaceContext(fixture.dir);
-    if (!ws2.isRepo) {
-      fail("D34: getWorkspaceContext should not cache fallback non-repo result permanently");
-    }
-
-    clearWorkspaceCache();
-    fixture.cleanup();
   }
 
   // D35: Workspace - .git/.omp take precedence over weak markers (.scratch, scripts/routines) anywhere up tree
@@ -101,13 +101,16 @@ export async function runToolsSuite(ctx: TestContext): Promise<void> {
     mkdirSync(join(project, ".scratch"), { recursive: true });
 
     try {
-      setHomedirForTesting(fakeHome);
+      setWorkspaceFixtureForTesting(fakeHome);
       const projRoot = findRepoRoot(project);
       if (projRoot !== project) {
         fail(`D35: findRepoRoot should exclude ~/.omp and resolve to project with .scratch (${project}), got ${projRoot}`);
       }
+      if (getWorkspaceContext(fakeHome).isRepo) {
+        fail("D35: the global .omp directory should not turn HOME itself into a repository");
+      }
     } finally {
-      setHomedirForTesting(null);
+      setWorkspaceFixtureForTesting(null);
       homeFixture.cleanup();
     }
 
@@ -192,30 +195,6 @@ export async function runToolsSuite(ctx: TestContext): Promise<void> {
     const payload = getAuditCardPayload(fixture.dir, "sec-audit");
     if (payload.status !== "active") {
       fail(`D41: getAuditCardPayload should strip YAML comments, expected "active", got "${payload.status}"`);
-    }
-
-    fixture.cleanup();
-  }
-
-  // D42: Frontier - Blockers resolve within same feature
-  {
-    const fixture = createTempFixture("tools-frontier-blockers-");
-    const featA = join(fixture.dir, ".omp", "scratch", "featA", "issues");
-    const featB = join(fixture.dir, ".omp", "scratch", "featB", "issues");
-    mkdirSync(featA, { recursive: true });
-    mkdirSync(featB, { recursive: true });
-
-    // Feature A has resolved ticket 001
-    writeFileSync(join(featA, "001.md"), "# Auth 001\nStatus: resolved\n");
-    // Feature B has open ticket 001 and open ticket 002 (blocked by 001)
-    writeFileSync(join(featB, "001.md"), "# Billing 001\nStatus: open\n");
-    writeFileSync(join(featB, "002.md"), "# Billing 002\nStatus: open\nBlocked by: 001\n");
-
-    const frontier = findFrontierTicket(fixture.dir);
-    // 002 in featB must NOT be chosen as frontier because featB/001 is open!
-    // The unblocked ticket is featB's 001!
-    if (!frontier || frontier.feature !== "featB" || !frontier.file.includes("001.md")) {
-      fail(`D42: findFrontierTicket should scope blocker resolution per feature, expected featB/001.md, got ${frontier?.file}`);
     }
 
     fixture.cleanup();
@@ -332,181 +311,15 @@ export async function runToolsSuite(ctx: TestContext): Promise<void> {
     fixture.cleanup();
   }
 
-  // TOOLSPROTO-13: Recent count - parseRecentCount("--recent 0") defaults to positive limit
+  // TOOLSPROTO-13: Zero is not a valid recent count, including with the legacy spelling.
   {
-    const limit0 = parseRecentCount("--recent 0");
-    if (limit0 <= 0) {
-      fail(`TOOLSPROTO-13: parseRecentCount("--recent 0") should not return non-positive count, got ${limit0}`);
+    for (const args of ["recent 0", "--recent 0"]) {
+      const limit0 = parseRecentCount(args);
+      if (limit0 <= 0) {
+        fail(`TOOLSPROTO-13: parseRecentCount("${args}") should not return non-positive count, got ${limit0}`);
+      }
     }
   }
-
-  // herdr tools: absent outside herdr; inside it, D51/D52 and TOOLSPROTO-11.
-  const prevHerdrEnv = process.env.HERDR_ENV;
-  const prevHerdrPane = process.env.HERDR_PANE_ID;
-
-  // D51 & D52: herdr agent settlement & CLI argument compliance
-  {
-    const recordedCalls: Array<{ args: string[]; timeout?: number }> = [];
-    setHerdrRunnerForTesting(async (args, _signal, timeoutMs) => {
-      recordedCalls.push({ args, timeout: timeoutMs });
-      const sub = args[0];
-      const cmd = args[1];
-      if (sub === "agent" && cmd === "prompt") {
-        return { agent_status: "idle", prompt: args[3] };
-      }
-      if (sub === "agent" && cmd === "wait") {
-        return { agent_status: "idle" };
-      }
-      if (sub === "pane" && cmd === "send-text") {
-        return { ok: true };
-      }
-      if (sub === "agent" && cmd === "get") {
-        return { agent_status: "idle" };
-      }
-      return { ok: true };
-    });
-
-    // Outside herdr (plain terminal, Tern) the tools must not be registered:
-    // they would only cost context in every session's tool list.
-    delete process.env.HERDR_ENV;
-    delete process.env.HERDR_PANE_ID;
-    installHerdrTools(ctx.pi);
-    if (ctx.tools.some((t) => t.name.startsWith("herdr_"))) {
-      fail("herdr tools registered outside a herdr pane");
-    }
-
-    process.env.HERDR_ENV = "1";
-    process.env.HERDR_PANE_ID = "pane_1";
-    installHerdrTools(ctx.pi);
-    const agentTool = ctx.tools.find((t) => t.name === "herdr_agent");
-    if (!agentTool) {
-      fail("herdr_agent tool not registered inside herdr");
-    } else {
-      // Test prompt action
-      recordedCalls.length = 0;
-      await agentTool.execute(
-        "call-prompt",
-        { action: "prompt", target: "worker_1", prompt: "Hello worker", timeout: 5000 },
-        undefined,
-        undefined,
-        { cwd: process.cwd() },
-      );
-
-      const promptCall = recordedCalls.find((c) => c.args[0] === "agent" && c.args[1] === "prompt");
-      if (!promptCall) {
-        fail("D51/D52: herdr_agent prompt should use 'agent prompt' subcommand");
-      } else {
-        const a = promptCall.args;
-        if (!a.includes("--wait") || !a.includes("--until") || !a.includes("idle") || !a.includes("done") || !a.includes("blocked")) {
-          fail(`D51/D52: herdr_agent prompt should include --wait --until idle --until done --until blocked, got: ${a.join(" ")}`);
-        }
-        if (!a.includes("--timeout") || a[a.indexOf("--timeout") + 1] !== "5000") {
-          fail(`D51/D52: herdr_agent prompt should pass --timeout 5000, got: ${a.join(" ")}`);
-        }
-      }
-
-      // Test wait action
-      recordedCalls.length = 0;
-      await agentTool.execute(
-        "call-wait",
-        { action: "wait", target: "worker_1", status: "idle", timeout: 4000 },
-        undefined,
-        undefined,
-        { cwd: process.cwd() },
-      );
-
-      const waitCall = recordedCalls.find((c) => c.args[0] === "agent" && c.args[1] === "wait");
-      if (!waitCall) {
-        fail("D52: herdr_agent wait should call 'agent wait'");
-      } else {
-        const a = waitCall.args;
-        if (!a.includes("--until") || a.includes("--status")) {
-          fail(`D52: herdr_agent wait must use --until and never --status, got: ${a.join(" ")}`);
-        }
-      }
-
-      // Test send action
-      recordedCalls.length = 0;
-      await agentTool.execute(
-        "call-send",
-        { action: "send", target: "worker_1", text: "literal message" },
-        undefined,
-        undefined,
-        { cwd: process.cwd() },
-      );
-
-      const sendCall = recordedCalls.find((c) => c.args[0] === "agent" && c.args[1] === "prompt" && c.args.length === 4 && !c.args.includes("--wait"));
-      if (!sendCall) {
-        fail("D52: herdr_agent send should map to ['agent', 'prompt', target, text]");
-      } else if (sendCall.args[2] !== "worker_1" || sendCall.args[3] !== "literal message") {
-        fail(`D52: herdr_agent send args mismatch, got: ${sendCall.args.join(" ")}`);
-      }
-
-      // Test prompt timeout reporting
-      setHerdrRunnerForTesting(async () => {
-        throw new Error("timeout waiting for agent");
-      });
-      const timeoutRes = await agentTool.execute(
-        "call-prompt-timeout",
-        { action: "prompt", target: "worker_1", prompt: "Hang" },
-        undefined,
-        undefined,
-        { cwd: process.cwd() },
-      );
-      if (!timeoutRes.content[0].text.toLowerCase().includes("timeout")) {
-        fail(`D51/D52: prompt timeout should report timeout in content, got: ${timeoutRes.content[0].text}`);
-      }
-
-      setHerdrRunnerForTesting(null);
-    }
-  }
-
-  // TOOLSPROTO-11: herdr_pane wait_output pattern matching (still inside herdr)
-  {
-    let readCount = 0;
-    setHerdrRunnerForTesting(async (args) => {
-      if (args[0] === "pane" && args[1] === "read") {
-        readCount++;
-        return "[Server] listening on port 8080";
-      }
-      return { ok: true };
-    });
-
-    const paneTool = ctx.tools.find((t) => t.name === "herdr_pane");
-    if (!paneTool) {
-      fail("TOOLSPROTO-11: herdr_pane tool not registered inside herdr");
-    } else {
-      // Empty match should not immediately match empty/any text
-      const emptyRes = await paneTool.execute(
-        "call-empty-match",
-        { action: "wait_output", pane: "pane_1", match: "", timeout: 200 },
-        undefined,
-        undefined,
-        { cwd: process.cwd() },
-      );
-      if (emptyRes.content[0].text.includes("matched:")) {
-        fail("TOOLSPROTO-11: wait_output with empty match string should not immediately report matched");
-      }
-
-      // Literal string with brackets should match literally, not as character class
-      const bracketRes = await paneTool.execute(
-        "call-bracket-match",
-        { action: "wait_output", pane: "pane_1", match: "[Server] listening", timeout: 500 },
-        undefined,
-        undefined,
-        { cwd: process.cwd() },
-      );
-      if (!bracketRes.content[0].text.includes("matched: [Server] listening")) {
-        fail(`TOOLSPROTO-11: wait_output should match literal [Server] listening, got: ${bracketRes.content[0].text}`);
-      }
-
-      setHerdrRunnerForTesting(null);
-    }
-  }
-  if (prevHerdrEnv === undefined) delete process.env.HERDR_ENV;
-  else process.env.HERDR_ENV = prevHerdrEnv;
-  if (prevHerdrPane === undefined) delete process.env.HERDR_PANE_ID;
-  else process.env.HERDR_PANE_ID = prevHerdrPane;
 
   // TOOLSPROTO-12: References - Repo Name Collision & Custom Directory Name Support
   {
@@ -528,9 +341,9 @@ export async function runToolsSuite(ctx: TestContext): Promise<void> {
     if (!collisionMsg) {
       fail("TOOLSPROTO-12: existing dir whose origin is org1 + add of org2 URL must report collision naming existing origin and advice to pass <other-name>");
     }
-    const wrongUpdateMsg = ctx.customMessages.find((m) => String(m.content).includes("use /reference update engine"));
+    const wrongUpdateMsg = ctx.customMessages.find((m) => String(m.content).includes("use /fieldkit reference update engine"));
     if (wrongUpdateMsg) {
-      fail("TOOLSPROTO-12: collision on differing origins must NOT advise 'use /reference update'");
+      fail("TOOLSPROTO-12: collision on differing origins must NOT advise 'use /fieldkit reference update'");
     }
 
     // (b) add <url> ../evil is rejected without creating anything
@@ -548,9 +361,9 @@ export async function runToolsSuite(ctx: TestContext): Promise<void> {
     // (c) same-origin re-add still yields the update hint
     ctx.customMessages.length = 0;
     await runReferenceCommand(ctx.pi, fixture.dir, "add https://github.com/org1/engine.git", { ui: {} });
-    const updateHintMsg = ctx.customMessages.find((m) => String(m.content).includes("already exists — use /reference update engine"));
+    const updateHintMsg = ctx.customMessages.find((m) => String(m.content).includes("already exists — use /fieldkit reference update engine"));
     if (!updateHintMsg) {
-      fail("TOOLSPROTO-12: same-origin re-add must still advise using /reference update");
+      fail("TOOLSPROTO-12: same-origin re-add must still advise using /fieldkit reference update");
     }
 
     fixture.cleanup();

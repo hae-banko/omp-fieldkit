@@ -2,7 +2,7 @@ Something just went wrong. Capture the pitfall before the context fades. Pitfall
 
 ## When to use
 
-The moment a dead end, costly mistake, or wrong approach becomes obvious — mid-task, not at the end. The difference from `/record`: `/pitfall` is reactive and instant; `/record` is the deliberate end-of-work capture.
+The moment a dead end, costly mistake, or wrong approach becomes obvious — mid-task, not at the end. The difference from `/learn`: `/pitfall` is reactive and instant; `/learn` is the deliberate end-of-work capture.
 
 ## Run in the background
 
@@ -21,9 +21,9 @@ If the user invoked `/pitfall` as the sole purpose of the turn, write it inline 
 
 At the next natural pause, confirm the record exists by reading its path. If it is missing, write it yourself. Never double-write: if the file is there, leave it.
 
-## `--recent` mode
+## `recent` mode
 
-If the user's argument starts with `--recent` (optionally `--recent 5`): skip writing and print the last N pitfall entries from `INDEX.md`. This runs inline.
+If the user's argument is `recent` (or `--recent`; optionally `recent 5`): skip writing and print the last N pitfall entries from `INDEX.md`. This runs inline.
 
 ## Rules
 

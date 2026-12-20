@@ -2,7 +2,7 @@
 
 Use when harvesting deliberate ponytail shortcut comments into a structured debt ledger to track ceilings and upgrade triggers.
 
-Scope is what the user named (directory, file pattern, or module; `/ponytail-debt` passes it under `## User's arguments`). If unspecified, scan the entire repository.
+Scope is what the user named (directory, file pattern, or module). If unspecified, scan the entire repository.
 
 ## Steps
 

@@ -32,26 +32,6 @@ export interface AuditCardPayload {
   updated?: string;
 }
 
-export interface TicketItemSpec {
-  id?: string | number;
-  title: string;
-  blocked_by?: Array<string | number>;
-  blockedBy?: Array<string | number>;
-  status?: string;
-  deliverable?: string;
-}
-
-export interface TicketBreakdownPayload {
-  feature?: string;
-  ticket_count?: number;
-  ticketCount?: number;
-  tracker_path?: string;
-  trackerPath?: string;
-  tickets?: TicketItemSpec[];
-  ready_status?: string;
-  readyStatus?: string;
-}
-
 export interface BacklogBreakdownSpec {
   unlabeled?: number;
   needs_triage?: number;
@@ -163,93 +143,7 @@ export function installAuditCardRenderer(pi: ExtensionApi): void {
   });
 }
 
-// --- 2. Ticket Breakdown Card -------------------------------------------------
-
-export function renderTicketBreakdownCard(
-  payload?: TicketBreakdownPayload,
-  _theme?: ThemeHelper,
-): RowsView {
-  const p = (payload && typeof payload === "object" ? payload : {}) as unknown as Record<string, unknown>;
-  const contentArg = parseContentArg(payload);
-  const rawFeature = p.feature;
-  const feature = typeof rawFeature === "string" ? rawFeature : (contentArg ?? "feature");
-  const rawTrackerPath = p.tracker_path ?? p.trackerPath;
-  const trackerPath =
-    typeof rawTrackerPath === "string"
-      ? rawTrackerPath
-      : `.omp/scratch/${feature}/issues/`;
-
-  const rawTickets = Array.isArray(p.tickets) ? p.tickets : [];
-  const tickets = rawTickets.filter((t): t is TicketItemSpec => Boolean(t && typeof t === "object"));
-  const rawTicketCount = p.ticket_count ?? p.ticketCount;
-  const ticketCount =
-    typeof rawTicketCount === "number" && !isNaN(rawTicketCount) ? rawTicketCount : tickets.length;
-  const rawReadyStatus = p.ready_status ?? p.readyStatus;
-  const readyStatus = typeof rawReadyStatus === "string" ? rawReadyStatus : "ready-for-agent";
-
-  const rawLines: string[] = [];
-
-  rawLines.push(makeTopBorder(BORDER_COLORS.blue));
-  rawLines.push(boxLine(` TICKET BREAKDOWN — ${feature} [${readyStatus}]`, BORDER_COLORS.blue));
-  rawLines.push(makeDivider(BORDER_COLORS.blue));
-
-  rawLines.push(boxLine(`   Tracker Path: ${trackerPath}`, BORDER_COLORS.blue));
-  rawLines.push(boxLine(`   Ticket Count: ${ticketCount}`, BORDER_COLORS.blue));
-  rawLines.push(boxLine(`   Ready Status: ${readyStatus}`, BORDER_COLORS.blue));
-
-  rawLines.push(makeDivider(BORDER_COLORS.blue));
-  rawLines.push(boxLine("   Tickets & Blocking Dependencies:", BORDER_COLORS.blue));
-
-  if (tickets.length === 0) {
-    if (ticketCount > 0) {
-      rawLines.push(boxLine(`     - ${ticketCount} ticket(s) configured in backlog`, BORDER_COLORS.blue));
-    } else {
-      rawLines.push(boxLine("     (none)", BORDER_COLORS.blue));
-    }
-  } else {
-    const previewTickets = tickets.slice(0, 8);
-    for (const t of previewTickets) {
-      const idVal = t.id;
-      const idStr =
-        idVal !== undefined && idVal !== null
-          ? String(idVal).startsWith("Ticket") || String(idVal).startsWith("#")
-            ? String(idVal)
-            : `Ticket ${idVal}`
-          : "Ticket";
-      const titleStr = typeof t.title === "string" ? t.title : String(t.title ?? "");
-      const rawBlockers = t.blocked_by ?? t.blockedBy;
-      const blockers = Array.isArray(rawBlockers) ? rawBlockers.filter((b) => b !== null && b !== undefined) : [];
-
-      if (blockers.length > 0) {
-        const formattedBlockers = blockers
-          .map((b) =>
-            String(b).startsWith("Ticket") || String(b).startsWith("#")
-              ? String(b)
-              : `Ticket ${b}`,
-          )
-          .join(", ");
-        rawLines.push(boxLine(`     - ${formattedBlockers} -> ${idStr}: ${titleStr}`, BORDER_COLORS.blue));
-      } else {
-        rawLines.push(boxLine(`     - ${idStr}: ${titleStr}`, BORDER_COLORS.blue));
-      }
-    }
-    if (tickets.length > 8) {
-      rawLines.push(boxLine(`     ... and ${tickets.length - 8} more ticket(s)`, BORDER_COLORS.blue));
-    }
-  }
-
-  rawLines.push(makeBottomBorder(BORDER_COLORS.blue));
-  return { render: (width) => rawLines.flatMap((line) => wrap(line, width)) };
-}
-
-export function installTicketBreakdownRenderer(pi: ExtensionApi): void {
-  pi.registerMessageRenderer("ticket-breakdown", (message, _options, theme) => {
-    const payload = extractPayload<TicketBreakdownPayload>(message);
-    return renderTicketBreakdownCard(payload, theme as ThemeHelper | undefined);
-  });
-}
-
-// --- 3. Triage Status Card ----------------------------------------------------
+// --- 2. Triage Status Card ----------------------------------------------------
 
 export function renderTriageStatusCard(
   payload?: TriageStatusPayload,

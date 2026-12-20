@@ -5,7 +5,7 @@ description: Drive the Tern terminal through its `tern` CLI from bash. Use when 
 
 # Using Tern
 
-[Tern](https://stencil.so/tern) is a terminal whose session daemon keeps panes ("blocks") alive between windows. omp already draws natively in it; this skill covers the `tern` CLI, which works from any shell, including WSL. Every command takes `--json`; `tern COMMAND --help` shows one command.
+[Tern](https://stencil.so/tern) is a terminal whose session daemon keeps panes ("blocks") alive between windows. This skill covers the `tern` CLI, which works with a running Tern session or from a Tern pane. Use `--json` for structured output where supported; `tern COMMAND --help` shows the installed syntax.
 
 ## Find your bearings
 
@@ -15,23 +15,18 @@ description: Drive the Tern terminal through its `tern` CLI from bash. Use when 
 
 ## Run a long process in its own session
 
-Keep your work out of the user's tabs: create a named session, type into it, read it back, kill it when done.
+Keep your work out of the user's tabs: launch the program in a named session, capture its output, and close the session when done.
 
 ```sh
-S=$(tern new session dev-server --keep-open --json)   # {"session":…,"tab":…,"block":…}
-B=dev-server/$(echo "$S" | sed -n 's/.*"block": *\([0-9]*\).*/\1/p')
-tern wait "$B" --until idle=500 --timeout 10           # let the new shell finish starting
-tern run "$B" 'cd /abs/path/to/repo && npm run dev; echo "__DONE_$?"'
-tern capture "$B" | grep -v '^\s*$' | tail -20          # read the latest output
-tern capture "$B" | grep -oE '__DONE_[0-9]+' | tail -1  # empty until the command finished
+S=$(tern new session dev-server --cwd /abs/path/to/repo --keep-open --json -- npm run dev)
+B=dev-server/$(printf '%s\n' "$S" | sed -n 's/.*"block": *\([0-9]*\).*/\1/p')
+tern capture "$B" | tail -20
+# After using the server:
 tern kill session dev-server
 ```
 
-- `tern` is a Windows binary when called from WSL: its JSON has CRLF line endings, and `jq` may be missing, so parse ids with `sed` as above.
-- The new shell starts wherever its profile puts it (often `~`), not in your cwd: always `cd` to an absolute path first.
-- The `__DONE_<status>` marker tells you the command finished and its exit status. Match digits (`__DONE_[0-9]+`), or you will match the echoed command line itself.
-- `tern wait BLOCK --until idle=MS` returns once the pane prints nothing for MS milliseconds. It fires during silent stretches (a `sleep`, a quiet compile step), so treat it as "output settled", never as "finished".
-- `tern send BLOCK keys ctrl+c` interrupts the program; bash then drops the rest of the line, so no marker appears. `tern send BLOCK text '…'` types without Enter.
+- `tern wait BLOCK --until exit --timeout SECONDS` waits for program exit and returns the program status (`124` for timeout). `--until idle=MS` only detects settled output, not completion.
+- To drive an existing shell you own, `tern run BLOCK COMMAND...` types a command and Enter; `tern send BLOCK text '…'` types without Enter and `tern send BLOCK keys ctrl+c` interrupts.
 
 ## Show the user a file
 
@@ -39,7 +34,7 @@ tern kill session dev-server
 
 ## Known limits from WSL
 
-From a WSL shell (Tern 0.9.x), these did not work in testing: `tern wait --until prompt` and `--until exit` time out with "the session daemon did not answer", and a `-- COMMAND` after `new`/`split` is ignored (the block starts a plain WSL shell). Use `tern run` plus the done marker instead.
+If a WSL bridge opens a shell instead of honoring `-- COMMAND`, use `tern run` with an explicit `cd` to the absolute repository path. If exit waits time out on that bridge, append `; printf '__DONE_%s\n' "$?"` to the shell command and look for `__DONE_[0-9]+` in captured output; the regex excludes the echoed command.
 
 ## Policy
 

@@ -19,4 +19,4 @@ content — write it as LaTeX, never as ASCII approximations.
   shell variables (`$PATH`, `$HOME`), or dollar amounts (`$5` is not math).
   Inline math stays on one line; anything taller becomes a display block.
 
-For a demo of what the renderer supports, the user can run `/math`.
+For a demo of what the renderer supports, the user can run `/fieldkit math`.

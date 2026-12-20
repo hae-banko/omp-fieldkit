@@ -41,25 +41,28 @@ export interface WorkspaceContext {
 }
 
 const workspaceCache = new Map<string, WorkspaceContext>();
-let testHomedir: string | null = null;
+let testRoot: string | null = null;
 
-export function setHomedirForTesting(dir: string | null): void {
-  testHomedir = dir;
+/** Treat the fixture as both HOME and the top of the marker walk. */
+export function setWorkspaceFixtureForTesting(root: string | null): void {
+  testRoot = root;
+  clearWorkspaceCache();
+}
+
+function hasRepoMarker(dir: string, home: string): boolean {
+  return existsSync(join(dir, ".git")) || (dir !== home && existsSync(join(dir, ".omp")));
 }
 
 export function findRepoRoot(startDir: string = process.cwd()): string {
   const start = resolve(startDir);
-  const home = testHomedir ?? homedir();
+  const home = testRoot ?? homedir();
   // Pass 1: strong markers (.git, .omp) take precedence anywhere up the tree.
   // Exclude ~/.omp which is omp's global config directory, not a repo root.
   let dir = start;
   for (;;) {
-    const hasOmp = existsSync(join(dir, ".omp")) && dir !== home;
-    if (existsSync(join(dir, ".git")) || hasOmp) {
-      return dir;
-    }
+    if (hasRepoMarker(dir, home)) return dir;
     const parent = dirname(dir);
-    if (parent === dir) break;
+    if (parent === dir || dir === testRoot) break;
     dir = parent;
   }
   // Pass 2: weak markers (.scratch, scripts/routines)
@@ -69,7 +72,7 @@ export function findRepoRoot(startDir: string = process.cwd()): string {
       return dir;
     }
     const parent = dirname(dir);
-    if (parent === dir) break;
+    if (parent === dir || dir === testRoot) break;
     dir = parent;
   }
   return start;
@@ -83,7 +86,7 @@ export function getWorkspaceContext(startDir: string = process.cwd()): Workspace
   const cached = workspaceCache.get(resolvedStart);
   if (cached) return cached;
   const root = findRepoRoot(resolvedStart);
-  const isRepo = existsSync(join(root, ".git")) || existsSync(join(root, ".omp"));
+  const isRepo = hasRepoMarker(root, testRoot ?? homedir());
   const kbRoot = join(root, ".omp", "knowledge");
   const knowledge: KnowledgePaths = {
     root: kbRoot,

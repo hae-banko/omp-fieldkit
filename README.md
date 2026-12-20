@@ -15,13 +15,13 @@ An extension package for the [oh-my-pi](https://github.com/can1357/oh-my-pi) (`o
 Install directly into `omp` via the public repository URL:
 
 ```bash
-omp plugin install "git+https://github.com/hae-banko/omp-fieldkit.git#v0.83.0"
+omp plugin install "git+https://github.com/hae-banko/omp-fieldkit.git#v0.84.0"
 ```
 
 Or via SSH:
 
 ```bash
-omp plugin install "git@github.com:hae-banko/omp-fieldkit.git#v0.83.0"
+omp plugin install "git@github.com:hae-banko/omp-fieldkit.git#v0.84.0"
 ```
 
 > **Note**: After installing or upgrading, exit and restart `omp`. Commands, skills, and tools load at session startup.
@@ -31,7 +31,7 @@ omp plugin install "git@github.com:hae-banko/omp-fieldkit.git#v0.83.0"
 Git-sourced plugins are not covered by `omp plugin upgrade` (that verb only handles `name@marketplace` plugins and rejects a git URL with `Invalid plugin ID`). To move to a newer release, re-install with `--force`:
 
 ```bash
-omp plugin install "git+https://github.com/hae-banko/omp-fieldkit.git#v0.83.0" --force
+omp plugin install "git+https://github.com/hae-banko/omp-fieldkit.git#v0.84.0" --force
 ```
 
 `--force` re-resolves the ref and replaces the existing install cleanly (no uninstall needed). Confirm the version that actually landed, then restart `omp`:
@@ -80,13 +80,11 @@ By default, `/omp-setup` initializes a local markdown issue tracker under `.omp/
 
 ## Subsystem Overview
 
-### 1. Planning & Feature Delivery
-- **/ask-me**: Suggests the exact slash command or workflow for your objective.
-- **/grill-me** & **/grill-with-docs**: Interview loops to stress-test designs and extract ADRs/glossary entries before writing code.
-- **/to-spec**, **/to-tickets**, **/implement**: Workflow chain for synthesizing context into specs, decomposing specs into tracer-bullet tickets with dependency edges, and building features via TDD.
-- **/wayfinder**: Maps multi-session epics into decision tickets on the issue tracker.
-- **/triage**: Filters and processes incoming issues/PRs into agent-ready execution briefs.
-- **/council**: Summons a multi-perspective panel (Minimalist, Systems Architect, Security Auditor) to deliberate on architectures and partition consensus invariants with Ed25519 signatures.
+### 1. Planning & Feature Delivery (skills)
+- **`deliver`**: spec from the conversation → tracer-bullet tickets → implement with TDD + code review; also triage and wayfinding for multi-session work.
+- **`design`**: interfaces, domain model and ADRs, prototypes, control loops, deepening scans, and a council of fresh-context personas for high-stakes forks.
+- **`grilling`**: one-question-at-a-time interview, optionally writing `CONTEXT.md`/ADRs as terms resolve.
+- **`review`**: code review, blast radius, adversarial, over-engineering, independent audits into `.omp/audits/`, and goldfish review of design docs.
 
 ### 2. Multi-Agent Deep Research
 - **/research**: Scaffolds a structured research plan (`outline.yaml`, comparison `fields.yaml`, and DAG dependencies) with live review dashboard.
@@ -95,65 +93,37 @@ By default, `/omp-setup` initializes a local markdown issue tracker under `.omp/
 - **/research-add-items** & **/research-add-fields**: Extends existing research outlines and field frameworks.
 
 ### 3. Knowledge Base & History
-- **/record**: Permanently appends engineering lessons, audits, or notes into `.omp/knowledge/records/`.
+- **/learn**: Appends engineering lessons, audits, or notes into `.omp/knowledge/records/` (omp's built-in `/record` took the old name).
 - **/pitfall**: Captures runtime mistakes and debugging discoveries into `.omp/knowledge/pitfalls/`.
-- **/timeline**: Generates a zero-turn unified project digest (git log, knowledge base, research projects, decision tickets) rendered in a TUI card.
-- **/reference**: Manages a local reference code corpus under `.omp/references/` with zero agent turn overhead.
-- **/routinize**: Converts repeated ad-hoc actions into parameterized scripts under `scripts/routines/`.
-- **Zero-turn Knowledge Surfacing**: `before_agent_start` automatically matches prompt keywords against `.omp/knowledge/` and injects relevant findings into system context.
+- **Zero-turn Knowledge Surfacing**: before each turn, prompt keywords are matched against `.omp/knowledge/` off the UI thread and relevant findings are appended to the system prompt.
 
-### 4. Quality & Controls
-- **/audit**: Conducts independent audits of a codebase area or architecture under `.omp/audits/<slug>/` with SemVer lineage.
-- **/hindsight**: Toggles a settle-time reflection pass that prompts the model to simplify design choices before completing a turn.
-- **/clarify**: Interactively resolves vague user prompts via TUI choice dialogs.
-- **/math**: Demos native LaTeX math rendering ($...$, $$...$$) supported in the `omp` TUI.
-- **/plugin-issue**: Submits a bug report or feature request directly to this repository.
+### 4. Local utilities: `/fieldkit`
+- `timeline`, `tilt`, `audits`, `backlog` show cards; `hindsight` and `clarify` toggle session features; `reference` manages `.omp/references/`. None of these starts a model turn.
+- `issue` files a fieldkit bug on GitHub; `math` demos LaTeX rendering (both start a turn).
 
 ---
 
 
-## Slash Commands (34 User-Invoked Commands)
+## Slash Commands (10 User-Invoked Commands)
 
 | Command | Category | Description |
 | --- | --- | --- |
-| `/ask-me` | Planning | Router over package commands; suggests the exact workflow for your objective. |
-| `/grill-me` | Planning | Interactive interview loop to stress-test a plan or design before building. |
-| `/grill-with-docs` | Planning | Interview loop that creates domain docs (ADRs, glossary) as decisions resolve. |
-| `/wayfinder` | Planning | Maps large multi-session projects into decision tickets resolved step-by-step. |
-| `/improve-codebase-architecture` | Planning | Scans codebase for refactoring targets, presents an HTML report, and grills the chosen target. |
-| `/to-spec` | Shipping | Synthesizes current conversation context into a formal spec on the tracker. |
-| `/to-tickets` | Shipping | Breaks a plan or spec into tracer-bullet tickets with explicit blocking edges. |
-| `/implement` | Shipping | Builds work described by tickets/specs, driving TDD and closing with code review. |
-| `/triage` | Shipping | Processes issues and PRs through specialized triage roles into execution briefs. |
-| `/audit` | Audit | Conducts an independent audit of a codebase area under `.omp/audits/<slug>/`. |
 | `/research` | Research | Creates a structured research plan (scaffold outline topics, comparison dimensions & dependencies). |
 | `/research-add-items` | Research | Appends research items to an existing `outline.yaml`. |
 | `/research-add-fields` | Research | Appends field definitions to an existing `fields.yaml`. |
 | `/research-deep` | Research | Executes parallel web research waves to gather facts, citations & codebase evidence into JSON. |
 | `/research-report` | Research | Compiles research into a comparative report with tradeoff tables, provenance & source links. |
-| `/timeline` | Knowledge & Upkeep | Generates a zero-turn unified project digest (git log, KB, research, tickets) in a TUI card. |
-| `/record` | Knowledge & Upkeep | Saves a durable lesson, audit, or note to `.omp/knowledge/`. `--recent` resolves instantly in TS. |
-| `/pitfall` | Knowledge & Upkeep | Captures a runtime mistake into `.omp/knowledge/`. `--recent` resolves instantly in TS. |
-| `/routinize` | Knowledge & Upkeep | Converts repeated ad-hoc work into parameterized scripts under `scripts/routines/`. |
-| `/reference` | Knowledge & Upkeep | Local reference code corpus manager (`add`, `update`, `remove`, `list`) with zero LLM overhead. |
-| `/omp-setup` | Knowledge & Upkeep | Configures issue tracker, triage labels, and domain layout for a repository. |
-| `/hindsight` | Knowledge & Upkeep | Toggles settle-time reflection pass (`on`, `off`, `status`) before turns settle. |
-| `/clarify` | Knowledge & Upkeep | Toggles prompt clarification mode (`on`, `off`, `debug`, `status`) for vague prompts. |
-| `/math` | Knowledge & Upkeep | Explains and demonstrates native LaTeX math rendering in the TUI. |
-| `/omp-handoff` | Knowledge & Upkeep | Compacts current conversation into a handoff document for another agent session. |
-| `/plugin-issue` | Knowledge & Upkeep | Submits a bug report or feature request on this repository. |
-| `/teach` | Knowledge & Upkeep | Teaches a skill or concept over multiple sessions using current directory as a workspace. |
-| `/tilt` | Quality & Controls | Inspects user tilt level, swear jar balance, and global rage leaderboard in a zero-token TUI card. |
-| `/writing-great-skills` | Knowledge & Upkeep | Reference guide for writing and editing agent skills. |
-| `/ponytail` | Quality & Controls | Lazy senior dev mode: YAGNI, stdlib & native first, shortest working diff (/ponytail [lite|full|ultra]). |
-| `/ponytail-review` | Quality & Controls | Reviews diffs exclusively for over-engineering, unneeded abstractions, and complexity. |
-| `/ponytail-debt` | Knowledge & Upkeep | Scans codebase for deliberate shortcut comments and compiles a tracked debt ledger. |
-| `/ponytail-audit` | Audit | Whole-repo audit for over-engineering and dependencies replaceable by stdlib/native features. |
-| `/council` | Planning | Multi-perspective deliberation panel (Minimalist, Architect, Security) with Star Chamber consensus partitioning. |
+| `/learn` | Knowledge | Saves a durable lesson, audit, or note to `.omp/knowledge/`. `recent` lists entries without a model turn. |
+| `/pitfall` | Knowledge | Captures a runtime mistake into `.omp/knowledge/`. `recent` lists entries without a model turn. |
+| `/omp-setup` | Upkeep | Configures issue tracker, triage labels, and domain layout for a repository. |
+| `/omp-handoff` | Upkeep | Compacts current conversation into a handoff document for another agent session. |
+| `/fieldkit` | Upkeep | `timeline [N]`, `tilt [reset\|clear-all]`, `hindsight [on\|off\|status]`, `clarify [on\|off\|debug\|status]`, `reference add\|update\|remove\|list`, `audits [<slug>]`, `backlog`, `issue <text>`, `math`. |
+
+Commands removed in 0.84.0 and where their workflow lives now: see `CHANGELOG.md`.
 
 ---
 
-## Model-Invoked Skills (18 Skills)
+## Model-Invoked Skills (17 Skills)
 
 Omp automatically loads model-invoked skills when conversation or codebase context matches the skill condition. A **router** skill lists every task its family covers and reads exactly one **playbook** for the task at hand, so only that procedure enters the context.
 
@@ -161,27 +131,26 @@ Omp automatically loads model-invoked skills when conversation or codebase conte
 
 | Skill | Playbooks | Side effects |
 | --- | --- | --- |
-| `review` | `code-review` (Standards + Spec), `blast-radius`, `adversarial` (findings survive only with a run), `overengineering-diff`, `overengineering-audit`, `ponytail-debt` | Report only. |
+| `review` | `code-review` (Standards + Spec), `blast-radius`, `adversarial` (findings survive only with a run), `overengineering-diff`, `overengineering-audit`, `ponytail-debt`, `audit` (independent audit into `.omp/audits/`), `design-doc` (fresh-context "goldfish" reviewers on a design doc, then a resolve step) | Report only; `audit` writes its report. |
 | `investigate` | `diagnose` (bugs, flakes, perf regressions), `how` (trace the real code path), `why` (recover design rationale from history) | `how`/`why` read-only; `diagnose` instruments and fixes. |
-| `verify` | `runtime-skill` (project-local skill that drives the real app) + `runtime-skill-maintain`, `formal` (model checking, mutant check, models kept local in `.omp/specs/`) + `formal-maintain`, `statechart` (turn a TLC counterexample into numbered steps and a Mermaid chart, then replay it against the code), `benchmark` (vet a perf claim) | Writes `.omp/skills/`, `.omp/specs/`, tests and docs as each playbook states. |
-| `design` | `interface` (deep modules, seams, design it twice), `domain-model` (`CONTEXT.md`, ADRs), `prototype` (throwaway logic/UI), `control-loop` (agentic sensor/controller/actuator loops), `figure-it-out` (plan and run a large change with a decision log) | Proposals by default; `domain-model` writes docs; `prototype` writes throwaway code; `figure-it-out` edits per the agreed plan and asks before paid or long runs. |
-| `improve-skills` | `author` (house style, router/playbook layout), `eval` (old vs new skills in real `omp` runs, blinded judging), `reflect` (session → skill edits), `correct` (repeated mistakes → enforced checks), `from-sessions` (durable preferences from past sessions) | Skill edits only after approval. |
+| `verify` | `runtime-skill` (project-local skill that drives the real app) + `runtime-skill-maintain`, `formal` (model checking, mutant check, models kept local in `.omp/specs/`) + `formal-maintain`, `statechart` (turn a TLC counterexample into numbered steps and a Mermaid chart, then replay it against the code), `benchmark` (vet a perf claim), `doc-drift` (classify doc-vs-code gaps as missing / intentional / unexplained) | Writes `.omp/skills/`, `.omp/specs/`, tests and docs as each playbook states; `doc-drift` reports only. |
+| `design` | `interface` (deep modules, seams, design it twice), `domain-model` (`CONTEXT.md`, ADRs), `prototype` (throwaway logic/UI), `control-loop` (agentic sensor/controller/actuator loops), `figure-it-out` (plan and run a large change with a decision log), `deepening-scan` (find shallow modules, HTML report), `council` (parallel persona subagents, blind cross-critique, consensus partition) | Proposals by default; `domain-model` writes docs; `prototype` writes throwaway code; `figure-it-out` edits per the agreed plan and asks before paid or long runs. |
+| `deliver` | `spec` (spec from the conversation), `tickets` (tracer-bullet tickets with blocking edges), `implement` (TDD at agreed seams, code review before commit), `triage` (issues/PRs into agent-ready briefs), `wayfinder` (multi-session decision map) | Writes to the tracker configured by `/omp-setup`; `implement` edits code. |
+| `show-me` | `show` (diagrams, sketches, focused HTML), `teach` (multi-session teaching workspace: mission, lessons, learning record) | `show` read-only; `teach` writes the workspace files. |
+| `improve-skills` | `author` (house style, router/playbook layout), `eval` (old vs new skills in real `omp` runs, blinded judging), `reflect` (session → skill edits), `correct` (repeated mistakes → enforced checks), `from-sessions` (durable preferences from past sessions), `routinize` (repeated ad-hoc work → scripts under `scripts/routines/`) | Skill and script edits only after approval. |
 
 ### Standalone
 
 | Skill | Description | Trigger Condition |
 | --- | --- | --- |
-| `grilling` | Relentless one-question-at-a-time interview until decisions resolve. | Plan or design worth stress-testing before building. |
+| `grilling` | Relentless one-question-at-a-time interview until decisions resolve; optionally records terms and ADRs as they resolve. | Plan or design worth stress-testing before building. |
 | `tdd` | Red-green-refactor test-first loop at pre-agreed seams. | Building a feature or fixing a bug covered by tests. |
 | `research` | Fact-finding against primary sources using subagents (`librarian`/`scout`). | Questions requiring evidence from docs, source, or APIs. |
 | `resolving-merge-conflicts` | Resolves git merge/rebase conflicts hunk-by-hunk by intent. | Active git merge or rebase conflict in progress. |
 | `using-references` | Consults cloned reference corpus before reconstructing external algorithms. | Implementing complex algorithms with available reference source. |
-| `using-herdr` | Controls herdr terminal workspace manager (`herdr_layout`/`herdr_pane`/`herdr_agent`); the tools exist only inside a herdr pane. | User mentions herdr or asks to manage panes/workspaces. |
 | `using-tern` | Drives the Tern terminal with the `tern` CLI: long processes in their own session, reading pane output, opening files for the user. | Session runs in Tern and a dev server/long build needs its own pane, or user asks about Tern sessions/panes. |
 | `using-git-worktrees` | Isolates feature work in a dedicated git worktree (`.worktrees/`). | **User-invoked only**: explicitly requested by user. |
-| `show-me` | Visual explanations via sketches, call trees, file layouts, Mermaid, or HTML. | Explaining structure, control flow, UI hierarchy, or architecture. |
 | `ponytail` | Enforces the Ladder: YAGNI → reuse in codebase → stdlib → native platform → shortest diff. | Any coding, refactoring, fixing, or designing task. |
-| `council` | Autonomous multi-perspective deliberation on architectures, refactors, and trade-offs. | High-stakes architectural forks, breaking refactors, or second opinion requests. |
 
 ### Hidden references
 
@@ -189,7 +158,7 @@ Not listed in the system prompt, so they cost no context until a playbook links 
 
 | Skill | Contents |
 | --- | --- |
-| `principles` | 24 engineering principles, one file each (fix root causes, attack the premise, prove it works, minimize reader load, ...). Playbooks link the principle at the step where it applies. |
+| `principles` | 25 engineering principles, one file each (fix root causes, attack the premise, prove it works, goldfish isolation for fresh-context reviewers, ...). Playbooks link the principle at the step where it applies. |
 | `unslop` | Writing standard for replies, docs, commit and PR text: plain words, no AI tells. |
 
 ---
@@ -213,4 +182,5 @@ Adapted from open-source extension suites (all MIT licensed):
 - [humanlayer/skills](https://github.com/humanlayer/humanlayer) — `show-me` skill and the `design` control-loop playbook.
 - [dkmnx/pi-clarify](https://github.com/dkmnx/pi-clarify) — Prompt clarification pattern.
 - [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) — Ponytail lazy senior dev skill and over-engineering audit/review suite.
+- [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0) — ideas behind goldfish isolation, the `design-doc` review personas and resolve step, and `doc-drift`; rewritten, not copied.
 - [cursor/plugins](https://github.com/cursor/plugins) — `pstack` (Copyright (c) 2026 Lauren Tan) and `cursor-team-kit` (Copyright (c) 2026 Cursor) skills, adapted into the `review` (blast-radius, adversarial), `investigate` (how, why), `verify` (statechart and others), `design` and `improve-skills` (eval, reflect, correct, from-sessions) playbooks, and the hidden `principles` and `unslop` skills.

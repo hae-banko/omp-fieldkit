@@ -36,6 +36,7 @@ A reference library of foundational engineering principles. Read only the specif
 | Principle | Apply when | File |
 | :--- | :--- | :--- |
 | Build the Lever | Approaching non-trivial or repetitive work; build the script, codemod, or subagent skill that does or proves it | [skill://principles/build-the-lever.md](build-the-lever.md) |
+| Goldfish isolation | Delegating an independent review; test what the artifact says without priming the reviewer | [skill://principles/goldfish-isolation.md](goldfish-isolation.md) |
 | Guard the Context Window | Context fills up with large outputs or long files; route bulk to subagents and keep summaries in main thread | [skill://principles/guard-the-context-window.md](guard-the-context-window.md) |
 | Laziness Protocol | Refactoring or evaluating diff size; bias toward deletion and the smallest working diff | [skill://principles/laziness-protocol.md](laziness-protocol.md) |
 | Never Block on the Human | Tempted to ask permission on reversible work; proceed autonomously and confirm only for irreversible actions | [skill://principles/never-block-on-the-human.md](never-block-on-the-human.md) |
